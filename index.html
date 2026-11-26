@@ -260,6 +260,9 @@
   .item-detail .row .row-value { display: block; white-space: pre-wrap; padding-left: 16px; margin-top: 6px; line-height: 2; }
   .item-detail .row .row-value-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin-top: 6px; padding-left: 16px; }
   .item-detail .row .row-value-grid .word-item { white-space: pre-wrap; line-height: 1.6; }
+    .wi-split { display: flex; align-items: flex-start; gap: 6px; }
+  .wi-head { flex: 0 0 auto; white-space: pre-wrap; }
+  .wi-body { min-width: 0; white-space: pre-wrap; }
   .item-detail .detail-actions { margin-top: 10px; display: flex; gap: 14px; }
 
   .word-mini-list { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
@@ -821,6 +824,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (r[3] && r[3].length){
       valueHtml = '<div class="row-value-grid">' + r[3].map(function(w, i){
         var sp = (r[4] && r[4][i]) ? ' data-speak="'+esc(r[4][i])+'"' : '';
+        if (w && typeof w === 'object'){
+          return '<div class="word-item wi-split"'+sp+'><span class="wi-head">'+esc(w.head)+'</span><span class="wi-body">'+esc(w.body)+'</span></div>';
+        }
         return '<div class="word-item"'+sp+'>'+esc(w)+'</div>';
       }).join('') + '</div>';
     } else {
@@ -3040,14 +3046,23 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '</div>';
     return html;
   }
-  function readingDetailRows(it){
+   function readingDetailRows(it){
     return sortedReadingGroups(it)
       .filter(function(g){ return g.reading || g.words.length; })
       .map(function(g){
-        var items = formatKanjiWordItems(g.words);
+        // 단어[읽기] 부분(head)과 뜻(body)을 나눠서 넘김 → 뜻이 여러 줄이어도 첫 뜻 위치에 맞춰 정렬
+        var parts = g.words
+          .filter(function(w){ return (w.word || '') || (w.reading || '') || (w.meaning || ''); })
+          .map(function(w){
+            var head = (w.word || '') + (w.reading ? '[' + w.reading + ']' : '');
+            var body = String(w.meaning || '').split('\n')
+              .map(function(x){ return x.trim(); }).filter(Boolean).join('\n');
+            return { head: head, body: body };
+          });
+        var flat = parts.map(function(p){ return p.head + (p.body ? ' ' + p.body : ''); });
         var speaks = g.words.filter(function(w){ return (w.word || '') || (w.reading || '') || (w.meaning || ''); })
           .map(function(w){ return w.reading || w.word || ''; });
-        return [(g.type === 'on' ? '음독' : (g.type === 'ex' ? '예외' : '훈독')), items.join('\n'), g.reading || '', items, speaks];
+        return [(g.type === 'on' ? '음독' : (g.type === 'ex' ? '예외' : '훈독')), flat.join('\n'), g.reading || '', parts, speaks];
       });
   }
   // Only fields NOT already visible in the collapsed row (title, sub-field, meaning,
