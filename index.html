@@ -321,6 +321,8 @@
   .record-options > summary, .record-question > summary, .ai-history > summary { cursor: pointer; font-weight: 700; }
   .record-options[open] > summary, .record-question[open] > summary, .ai-history[open] > summary { margin-bottom: 10px; }
   .record-options label, .record-question label { margin-top: 8px; }
+  .record-options > .record-question { margin-top: 12px; }
+  form.entry summary:focus-visible { outline: 2px solid var(--jade); outline-offset: 3px; }
   form.entry .record-check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
   form.entry .record-check input { width: auto; margin: 0; accent-color: var(--jade); }
   .record-help { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 5px 0 0; }
@@ -2300,15 +2302,16 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function recordMetaHtml(prefix, existing){
     var it = existing || {}, history = Array.isArray(it.aiHistory) ? it.aiHistory : [];
-    return '<details class="full record-options"><summary>출처 · 복습 설정</summary>' +
+    return '<details class="full record-options"><summary>추가 설정 (선택)</summary>' +
+      '<p class="record-help">기본 복습 문제는 기록한 내용으로 자동 구성돼요. 필요한 설정만 펼쳐서 바꾸세요.</p>' +
       '<label for="'+prefix+'-source">출처 (교재·페이지·URL)</label><textarea rows="2" id="'+prefix+'-source" placeholder="예: 교재 3과 p.42 / 사전 URL">'+esc(it.source || '')+'</textarea>' +
       '<label class="record-check" for="'+prefix+'-studyStatus"><input type="checkbox" id="'+prefix+'-studyStatus"'+(it.studyStatus === 'reference' ? '' : ' checked')+'>복습에 포함</label>' +
-      '<p class="record-help">끄면 기록만 보관해요. 목록·검색에는 남고 복습에서는 제외돼요.</p></details>' +
-      '<details class="full record-question"><summary>고급: 직접 만드는 복습 문제</summary>' +
+      '<p class="record-help">끄면 기록만 보관해요. 목록·검색에는 남고 복습에서는 제외돼요.</p>' +
+      '<details class="record-question"><summary>직접 만드는 복습 문제 (선택)</summary>' +
       '<p class="record-help">직접 떠올리기 복습에 사용할 질문과 정답이에요. 사용할 때는 두 칸을 함께 적어 주세요.</p>' +
       '<label for="'+prefix+'-reviewQuestion">복습 질문</label><textarea rows="2" id="'+prefix+'-reviewQuestion" placeholder="예: 이 문형 앞에 오는 형태는?">'+esc(it.reviewQuestion || '')+'</textarea>' +
       '<label for="'+prefix+'-reviewAnswer">정답</label><textarea rows="2" id="'+prefix+'-reviewAnswer">'+esc(it.reviewAnswer || '')+'</textarea>' +
-      '<label for="'+prefix+'-reviewCriteria">기억남으로 판단할 기준 (선택)</label><textarea rows="2" id="'+prefix+'-reviewCriteria" placeholder="예: 이 문제의 접속 형태를 정확히 말했으면 맞음">'+esc(it.reviewCriteria || '')+'</textarea></details>' +
+      '<label for="'+prefix+'-reviewCriteria">기억남으로 판단할 기준 (선택)</label><textarea rows="2" id="'+prefix+'-reviewCriteria" placeholder="예: 이 문제의 접속 형태를 정확히 말했으면 맞음">'+esc(it.reviewCriteria || '')+'</textarea></details></details>' +
       '<input type="hidden" id="'+prefix+'-aiHistory" data-ai-history-input="'+prefix+'" value="'+esc(JSON.stringify(history))+'">' +
       '<input type="hidden" id="'+prefix+'-aiRequest" data-ai-request-input="'+prefix+'" value="">' +
       '<div class="full ai-history-slot" id="'+prefix+'-ai-history" data-history-prefix="'+prefix+'">'+aiHistoryHtml(history)+'</div>';
@@ -2442,7 +2445,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if (f.key === 'topic'){ topicHtml = h; return ''; }
       return h;
     }).join('');
-    return topicHtml + firstHtml + warningHtml + restHtml + recordMetaHtml(prefix, existing);
+    return topicHtml + firstHtml + warningHtml + restHtml;
   }
   function readFormFields(cat, prefix){
     var out = {};
@@ -2864,10 +2867,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '<textarea rows="1" id="'+pf+'-example" placeholder="예문 (선택)"></textarea>' +
       '<textarea rows="1" id="'+pf+'-mySentence" placeholder="나만의 문장 (선택)"></textarea>' +
       aiBoxHtml(pf) +
-      recordMetaHtml(pf, null) +
       '<div class="ew-label">이 표현의 모르는 단어</div>' +
       '<div class="ew-list">' + uwRowHtml() + uwRowHtml() + '</div>' +
-      '<button type="button" class="ghost ew-add" data-add-ew="1">+ 단어</button></div>';
+      '<button type="button" class="ghost ew-add" data-add-ew="1">+ 단어</button>' +
+      recordMetaHtml(pf, null) + '</div>';
   }
   function exprFormHtml(){
     var msg = state.exprSaveMsg;
@@ -3167,6 +3170,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
           '<div class="word-mini-list" id="'+prefix+'-readings-list"></div>' +
           '<button type="button" class="ghost" id="'+prefix+'-add-reading">+ 읽기 추가</button></div>';
       }
+      formHtml += recordMetaHtml(prefix, null);
       formHtml += '<div class="actions"><button type="submit" class="primary">'+ADD_LABEL[cat]+'</button></div></form>';
     }
 
@@ -3601,6 +3605,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<div class="word-mini-list" id="'+prefix+'-unknown-list"></div>' +
         '<button type="button" class="ghost" id="'+prefix+'-add-word">+ 단어 추가</button></div>';
     }
+    html += recordMetaHtml(prefix, it);
     html += '<div class="actions"><button type="button" class="secondary" id="'+prefix+'-cancel">취소</button><button type="submit" class="primary">저장</button></div></form>';
 
     setTimeout(function(){
@@ -4362,16 +4367,30 @@ document.addEventListener('keydown', function(e){
   if (!t || !t.closest) return;
   var form = t.closest('form.entry');
   if (!form) return;
-  var all = form.querySelectorAll('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]');
+  var all = form.querySelectorAll('input, textarea, select, button, summary, a[href], [tabindex]');
   var list = Array.prototype.filter.call(all, function(el){
-    return el.tabIndex >= 0 && !el.classList.contains('icon-x') && (el.offsetParent !== null || el === t);
+    if (el.disabled || el.type === 'hidden' || el.tabIndex < 0 || el.classList.contains('icon-x')) return false;
+    // 닫힌 details 안의 입력칸은 브라우저에 따라 offsetParent가 남아 있어도 포커스를 받지 못한다.
+    // 해당 details의 첫 summary만 이동 대상으로 인정하고, 중첩 details도 모두 확인한다.
+    for (var parent = el; parent && parent !== form; parent = parent.parentElement){
+      if (parent.hidden || parent.hasAttribute('inert')) return false;
+      if (parent.tagName === 'DETAILS' && !parent.open){
+        var summary = Array.prototype.find.call(parent.children, function(child){ return child.tagName === 'SUMMARY'; });
+        if (!summary || (el !== summary && !summary.contains(el))) return false;
+      }
+    }
+    return el.offsetParent !== null || el === t;
   });
   var i = list.indexOf(t);
   if (i === -1) return;
-  var next = list[i + (e.shiftKey ? -1 : 1)];
-  if (!next) return;   // 폼의 처음/끝에서는 브라우저 기본 동작
-  e.preventDefault();
-  next.focus();
+  var step = e.shiftKey ? -1 : 1;
+  for (var j = i + step; j >= 0 && j < list.length; j += step){
+    var next = list[j];
+    next.focus();
+    // 실제로 이동했을 때만 기본 Tab을 막아, 숨겨진 칸에 걸려 멈추지 않도록 한다.
+    if (document.activeElement === next){ e.preventDefault(); return; }
+  }
+  // 폼의 처음/끝 또는 이동할 수 있는 대상이 없으면 브라우저의 기본 동작을 따른다.
 });
 </script>
 </body>
