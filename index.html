@@ -1397,7 +1397,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if (!ok){ state.editMode[id] = true; alert('저장하지 못했어요. 작성 내용은 유지돼요. 다시 저장해 주세요.'); return false; }
       if (entryFingerprint(form) === savedFields){ clearEntryDraft(form); state.editMode[id] = false; }
       else state.editMode[id] = true;
-      renderAll();
+      refreshListOnly(cat);   // 위쪽 입력 폼은 건드리지 않고 목록만 다시 그림
       return true;
     });
   }
@@ -1405,7 +1405,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     clearEntryDraft(document.getElementById('edit-' + id + '-form'));
     data[cat] = data[cat].filter(function(it){ return it.id !== id; });
     pushCategory(cat);
-    renderAll();
+    refreshListOnly(cat);
   }
   function dueItems(cat){
     return reviewCategoryCards(cat, 'due').map(function(c){ return c.item; });
