@@ -1059,7 +1059,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       valueHtml = '<div class="row-value-grid">' + r[3].map(function(w, i){
         var sp = (r[4] && r[4][i]) ? ' data-speak="'+esc(r[4][i])+'"' : '';
         if (w && typeof w === 'object'){
-          return '<div class="word-item wi-split"'+sp+'><span class="wi-head">'+esc(w.head)+'</span><span class="wi-body">'+esc(w.body)+'</span></div>';
+          // 뜻이 여러 줄이거나 전체 길이가 길면 한 줄을 통째로 쓰게 함
+          var bodyText = String(w.body || '');
+          var isLong = bodyText.indexOf('\n') !== -1 || (String(w.head || '').length + bodyText.length) > 28;
+          return '<div class="word-item wi-split'+(isLong ? ' wi-wide' : '')+'"'+sp+'><span class="wi-head">'+esc(w.head)+'</span><span class="wi-body">'+esc(w.body)+'</span></div>';
         }
         return '<div class="word-item"'+sp+'>'+esc(w)+'</div>';
       }).join('') + '</div>';
