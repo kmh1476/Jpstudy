@@ -3991,7 +3991,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if (cancelBtn) cancelBtn.addEventListener('click', function(){
         var editForm = document.getElementById(prefix + '-form');
         if (editForm && typeof clearEntryDraft === 'function') clearEntryDraft(editForm);
-        state.editMode[it.id] = false; renderAll();
+state.editMode[it.id] = false; refreshListOnly(cat);
       });
       var form = document.getElementById(prefix + '-form');
       if (form) form.addEventListener('submit', function(e){
@@ -4045,9 +4045,14 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       btn.addEventListener('click', function(e){
         e.stopPropagation();
         var id = btn.getAttribute('data-edit');
+        var listBox = document.getElementById(cat + '-list-container');
+        if (hasDirtyEntry(listBox)){
+          alert('수정 중인 다른 항목을 먼저 저장하거나 취소해 주세요.');
+          return;
+        }
         state.editMode[id] = true;
         state.openDetail[id] = true;
-        renderAll();
+        refreshListOnly(cat);   // 위쪽 입력 폼의 작성 내용은 그대로 두고 목록만 다시 그림
       });
     });
     panel.querySelectorAll('[data-page]').forEach(function(btn){
