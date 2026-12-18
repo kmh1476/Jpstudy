@@ -841,6 +841,11 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   .cloze-mode-panel { border:1px solid var(--line); border-radius:5px; padding:10px 13px; margin:0 0 14px; background:var(--paper-card); }
   .cloze-mode-panel .direction-row { margin-top:0; flex-wrap:wrap; }
   .cloze-mode-panel .record-help { margin:5px 0 0; }
+  .cloze-mode-panel .cloze-scope-row { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+  @media(max-width:560px){
+    .cloze-scope-row .direction-label { flex-basis:100%; }
+    .cloze-scope-row button { min-height:40px; }
+  }
   .cloze-sync { display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; font-size:11px; color:var(--muted); margin:8px 0; }
   .cloze-mode-panel .cloze-sync { justify-content:flex-start; margin-bottom:0; }
   .cloze-sync button { font-size:11px; }
@@ -1824,11 +1829,11 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     else if (!on && idx >= 0) list.splice(idx, 1);
   }
   function startRetry(){
-    cancelClozeRequest();
-    var queue = getMissed().map(refreshReviewCard).filter(Boolean);
+    cancelClozeRequest(); resetClozeLookups();
+    var queue = currentMissed();
     queue.forEach(function(c){ if(c.goal==='cloze') ['quiz','quizOrder','quizResponse','quizError','quizForce','quizPrevious','quizRevealedByPass'].forEach(function(k){delete c[k];}); });
-    if (!queue.length){ state.reviewMissed = []; renderReview(); return; }
-    state.reviewQueue = shuffle(queue);
+    if (!queue.length){ renderReview(); return; }
+    state.reviewQueue = selectedReviewGoal()==='cloze'?balanceClozeQueue(queue,'all'):shuffle(queue);
     state.reviewHistory = [];
     state.reviewSession = (state.reviewSession || 0) + 1;
     state.spokenIdx = null;
@@ -1971,7 +1976,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       p.busy = false;
       if (results.every(Boolean)){
         state.pendingImport = null;
-        cancelClozeRequest(); state.reviewQueue = null; state.reviewHistory = []; state.reviewMissed = [];
+        cancelClozeRequest(); resetClozeLookups(); state.reviewQueue = null; state.reviewHistory = []; state.reviewMissed = [];
         state.openDetail = {}; state.editMode = {};
       } else alert('일부 기록을 저장하지 못했어요. 연결을 확인하고 같은 방식으로 다시 불러와 주세요.');
       renderAll(); renderSettings();
@@ -2027,6 +2032,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     reviewDirection: 'mixed',
     reviewGoal: 'meaning',
     clozeMode: 'choice',
+    clozeTypes: null, // null = all four types, balanced. Current session only.
     clozeRequest: null,
     reviewSession: 0,
     reviewAdvancing: false,
@@ -2073,7 +2079,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       btn.addEventListener('click', function(){
         // Each tab keeps its draft and input panel open state.
         if (key !== state.activeTab && !hasDirtyEntry(document.getElementById('panel-' + state.activeTab))) state.openDetail = {};
-        cancelClozeRequest();
+        cancelClozeRequest(); resetClozeLookups();
         state.activeTab = key;
         if (key === 'review'){ state.reviewQueue = null; state.reviewIdx = 0; state.reviewFlipped = false; }
         renderAll();
@@ -2176,9 +2182,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   // ---------- Gemini 문맥 빈칸 문제 ----------
   // 문제 전용 문서에 저장하고 브라우저에도 캐시한다. 기존 학습 문서 및 진도 저장 구조는 변경하지 않는다.
-  var CLOZE_CACHE_LIMIT = 250, CLOZE_BATCH = 4, CLOZE_CACHE_PREFIX = 'jp-study-cloze-v1:';
+  var CLOZE_BATCH = 4, CLOZE_CACHE_PREFIX = 'jp-study-cloze-v1:';
   var clozeCacheOwner = null, clozeCache = {}, clozePending = {};
-  var clozeCloudRef = null, clozeCloudUnsub = null, clozeCloudReady = false, clozeCloudError = '', clozeCloudSaving = false, clozeCloudTimer = null, clozeCloudEpoch = 0;
+  var clozeCloudRef = null, clozeCloudError = '', clozeCloudSaving = false, clozeCloudEpoch = 0;
+  var clozeChecked={}, clozeLookupErrors={}, clozeLookup=null, clozeLegacyPromise=null;
   function clozeNormalize(v){
     return reviewText(v).normalize('NFKC').replace(/\s+/g,'');
   }
@@ -2221,129 +2228,222 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (accepted.some(function(v){var n=clozeNormalize(v);return n!==clozeNormalize(answer) && seen.has(n);})) return null;
     return {sentence:sentence,translation:translation,answer:answer,explanation:explanation,options:options,accepted:accepted};
   }
+  // The old aiClozeBank is a read-only fallback. New questions live in individual
+  // documents under the existing account's categories collection. No count cap.
+  function cleanClozeEntry(entry){
+    if(!entry||typeof entry!=='object'||typeof entry.signature!=='string')return null;
+    var question=clozeValidQuestion(entry.question);
+    if(!question)return null;
+    return {signature:entry.signature,question:question,at:Number.isFinite(entry.at)?entry.at:0};
+  }
   function cachedCloze(cur){
-    var e=clozeCacheForUser()[missedKey(cur)];
-    return e && e.signature===clozeSignature(cur) ? clozeValidQuestion(e.question) : null;
+    var e=cleanClozeEntry(clozeCacheForUser()[missedKey(cur)]);
+    return e&&e.signature===clozeSignature(cur)?e.question:null;
+  }
+  function localClozeEntry(key){
+    var existing=cleanClozeEntry(clozeCacheForUser()[key]),stored=null;
+    if(fsUid)try{stored=cleanClozeEntry(JSON.parse(localStorage.getItem(CLOZE_CACHE_PREFIX+fsUid+':item:'+key)||'null'));}catch(e){}
+    return stored&&(!existing||stored.at>existing.at)?stored:existing;
+  }
+  function rememberClozeLocal(key,entry){
+    if(fsUid&&entry)try{localStorage.setItem(CLOZE_CACHE_PREFIX+fsUid+':item:'+key,JSON.stringify(entry));}catch(e){}
   }
   function persistClozeLocal(){
     if(!fsUid)return;
-    try{
-      localStorage.setItem(CLOZE_CACHE_PREFIX+fsUid,JSON.stringify(clozeCache));
-      localStorage.setItem(CLOZE_CACHE_PREFIX+fsUid+':pending',JSON.stringify(clozePending));
-    }catch(e){}
-  }
-  function trimmedClozeBank(entries){
-    var result={};
-    var sorted=Object.keys(entries||{}).filter(function(k){return entries[k]&&typeof entries[k]==='object'&&typeof entries[k].signature==='string'&&clozeValidQuestion(entries[k].question);})
-      .sort(function(a,b){return (entries[b].at||0)-(entries[a].at||0);});
-    var size=0;
-    for(var i=0;i<sorted.length&&i<CLOZE_CACHE_LIMIT;i++){
-      var k=sorted[i], entry=entries[k], question=clozeValidQuestion(entry.question);
-      var e={signature:entry.signature,question:question,at:Number.isFinite(entry.at)?entry.at:0};
-      // UTF-8 bytes plus conservative per-entry overhead; stay well below a Firestore document limit.
-      var bytes=new TextEncoder().encode(JSON.stringify([k,e])).length+320;
-      if(size+bytes>650000)break;
-      result[k]=e;size+=bytes;
-    }
-    return result;
+    // Avoid rewriting an ever-growing local cache. Pending writes are retained
+    // separately, and cached questions are stored one at a time when possible.
+    try{localStorage.setItem(CLOZE_CACHE_PREFIX+fsUid+':pending',JSON.stringify(clozePending));}catch(e){}
   }
   function saveClozeCache(cur,question){
-    if (!fsUid) return;
+    if(!fsUid)return;
     var bank=clozeCacheForUser(),key=missedKey(cur);
     var entry={signature:clozeSignature(cur),question:question,at:Date.now()};
-    bank[key]=entry;clozePending[key]=entry;
-    clozeCache=trimmedClozeBank(bank);
-    // Pending data stays until cloud save is acknowledged (or gets superseded by a newer problem).
+    bank[key]=entry;clozePending[key]=entry;rememberClozeLocal(key,entry);
+    clozeChecked[key]=clozeSignature(cur);
+    delete clozeLookupErrors[key];
     persistClozeLocal();
   }
   function clozeSyncHtml(){
-    var msg=clozeCloudError?'AI 문제 동기화 오류 · '+clozeCloudError:clozeCloudSaving?'AI 문제 저장 중…':!clozeCloudReady?'AI 문제 불러오는 중…':Object.keys(clozePending).length?'동기화 대기 중':'AI 문제 동기화 완료';
+    var msg=clozeCloudError?'AI 문제 동기화 오류 · '+clozeCloudError:clozeCloudSaving?'AI 문제 저장 중…':clozeLookup?'AI 문제 불러오는 중…':Object.keys(clozePending).length?'동기화 대기 중':'AI 문제는 PC·모바일에서 공유돼요.';
     return '<span class="cloze-sync-text">'+esc(msg)+'</span>'+(clozeCloudError?'<button type="button" class="ghost cloze-cloud-retry">동기화 재시도</button>':'');
   }
   function updateClozeSyncStatus(){
     document.querySelectorAll('[data-cloze-sync]').forEach(function(el){
       el.innerHTML=clozeSyncHtml();
       var btn=el.querySelector('.cloze-cloud-retry');
-      if(btn)btn.addEventListener('click',function(){retryClozeCloud();});
+      if(btn)btn.addEventListener('click',retryClozeCloud);
     });
   }
   function clozeCloudMarkup(){return '<div class="cloze-sync" data-cloze-sync></div>';}
+  function resetClozeLookups(){
+    clozeLookup=null;clozeChecked={};clozeLookupErrors={};
+  }
   function stopClozeCloud(){
     clozeCloudEpoch++;
-    if(clozeCloudUnsub){clozeCloudUnsub();clozeCloudUnsub=null;}
-    if(clozeCloudTimer){clearTimeout(clozeCloudTimer);clozeCloudTimer=null;}
-    clozeCloudRef=null;clozeCloudReady=false;clozeCloudError='';clozeCloudSaving=false;
-  }
-  function resumeClozeAfterCloud(){
-    updateClozeSyncStatus();
-    if(state.activeTab==='review'&&state.reviewQueue&&!state.clozeRequest){
-      var cur=state.reviewQueue[state.reviewIdx];
-      if(cur&&cur.goal==='cloze'&&!cur.quiz&&!cur.quizError)renderReview();
-    }
+    clozeCloudRef=null;clozeCloudError='';clozeCloudSaving=false;clozeLegacyPromise=null;
+    resetClozeLookups();
   }
   function ensureClozeCloud(){
     if(!fsUid||clozeCloudRef)return;
-    var owner=fsUid,epoch=clozeCloudEpoch;
     clozeCacheForUser();
-    clozeCloudRef=catCollection(owner).doc('aiClozeBank');
-    clozeCloudTimer=setTimeout(function(){
-      if(owner!==fsUid||epoch!==clozeCloudEpoch||clozeCloudReady)return;
-      clozeCloudError='문제 보관함 연결 지연';clozeCloudReady=true;resumeClozeAfterCloud();
-    },10000);
-    try{
-      clozeCloudUnsub=clozeCloudRef.onSnapshot({includeMetadataChanges:true},function(snap){
-        if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
-        // Don't generate before checking the server; a browser cache alone can be stale.
-        if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
-        if(clozeCloudTimer){clearTimeout(clozeCloudTimer);clozeCloudTimer=null;}
-        var d=snap.exists?snap.data():null,remote=d&&d.entries&&typeof d.entries==='object'?d.entries:{};
-        clozeCache=trimmedClozeBank(Object.assign({},remote,clozePending));
-        persistClozeLocal();
-        var first=!clozeCloudReady;
-        clozeCloudReady=true;
-        if(!clozeCloudSaving&&!Object.keys(clozePending).length)clozeCloudError='';
-        if(first)resumeClozeAfterCloud();else updateClozeSyncStatus();
-        if(Object.keys(clozePending).length&&!clozeCloudSaving)flushClozeCloud();
-      },function(err){
-        if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
-        if(clozeCloudTimer){clearTimeout(clozeCloudTimer);clozeCloudTimer=null;}
-        clozeCloudReady=true;clozeCloudError=err&&err.code==='permission-denied'?'Firestore 보안 규칙에서 AI 문제 문서 접근을 확인해 주세요.':'Firestore 문제 보관함 접근 실패';resumeClozeAfterCloud();
+    clozeCloudRef=catCollection(fsUid);
+    if(Object.keys(clozePending).length)flushClozeCloud();
+  }
+  function clozeQuestionRef(key,collection){
+    // Encoded keys avoid a slash in the document ID. The full key is stored and
+    // checked, even for the SHA-256 fallback for very long nested-word keys.
+    var id='aiClozeQ_'+encodeURIComponent(key);
+    if(id.length<=1500)return Promise.resolve(collection.doc(id));
+    if(!window.crypto||!window.crypto.subtle)return Promise.reject(new Error('학습 항목 ID가 너무 길어요. HTTPS에서 다시 시도해 주세요.'));
+    return window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)).then(function(buf){
+      var hex=Array.from(new Uint8Array(buf),function(v){return v.toString(16).padStart(2,'0');}).join('');
+      return collection.doc('aiClozeQ_hash_'+hex);
+    });
+  }
+  function clozeReadWithTimeout(promise){
+    return new Promise(function(resolve,reject){
+      var timer=setTimeout(function(){reject(new Error('Firestore 문제 읽기 시간 초과'));},15000);
+      Promise.resolve(promise).then(function(v){clearTimeout(timer);resolve(v);},function(e){clearTimeout(timer);reject(e);});
+    });
+  }
+  function clozeLegacyBank(collection){
+    if(!clozeLegacyPromise){
+      // No writes or deletions to this legacy document, even when it is large.
+      var promise=clozeReadWithTimeout(collection.doc('aiClozeBank').get({source:'server'})).then(function(snap){
+        if(!snap.exists)return {};
+        var d=snap.data();
+        if(!d||d.version!==1||!d.entries||typeof d.entries!=='object')return {};
+        return d.entries;
       });
-    }catch(e){
-      clozeCloudReady=true;clozeCloudError='Firestore 문제 보관함 연결 실패';resumeClozeAfterCloud();
+      clozeLegacyPromise=promise;
+      // A failed fetch must be retryable.
+      promise.catch(function(){if(clozeLegacyPromise===promise)clozeLegacyPromise=null;});
     }
+    return clozeLegacyPromise;
+  }
+  function lookupClozeEntry(key,collection){
+    return Promise.resolve().then(function(){return clozeQuestionRef(key,collection);}).then(function(ref){
+      return clozeReadWithTimeout(ref.get({source:'server'}));
+    }).then(function(snap){
+      if(snap.exists){
+        var d=snap.data();
+        if(d&&d.version===2&&d.key===key){
+          var e=cleanClozeEntry(d);
+          if(e)return {entry:e,legacy:false};
+        }
+        throw new Error('저장된 AI 문제 형식이 올바르지 않아요.');
+      }
+      // Only consult the old bank if the item's new document does not exist.
+      return clozeLegacyBank(collection).then(function(legacy){
+        return {entry:cleanClozeEntry(legacy[key]),legacy:true};
+      });
+    });
+  }
+  function clozeWasChecked(cur){
+    return clozeChecked[missedKey(cur)]===clozeSignature(cur);
+  }
+  function clozeLookupFailed(cur){
+    var f=clozeLookupErrors[missedKey(cur)];
+    return f&&f.signature===clozeSignature(cur)?f.error:'';
+  }
+  function clozeWindow(cur){
+    var cards=[cur],keys=new Set([missedKey(cur)]);
+    for(var n=state.reviewIdx+1;n<state.reviewQueue.length&&cards.length<CLOZE_BATCH;n++){
+      var c=refreshReviewCard(state.reviewQueue[n]);
+      if(c&&c.goal==='cloze'&&!keys.has(missedKey(c))){
+        cards.push(c);keys.add(missedKey(c));
+      }
+    }
+    return cards;
+  }
+  function lookupClozeWindow(cur){
+    if(!fsUid||clozeLookup)return;
+    ensureClozeCloud();
+    var session=state.reviewSession,owner=fsUid,epoch=clozeCloudEpoch,collection=clozeCloudRef;
+    var cards=clozeWindow(cur).filter(function(c){return !clozeWasChecked(c)&&!clozeLookupFailed(c);});
+    if(!cards.length)return;
+    var req={owner:owner,epoch:epoch,session:session};
+    clozeLookup=req;updateClozeSyncStatus();
+    var results=cards.map(function(c){
+      var key=missedKey(c);
+      return lookupClozeEntry(key,collection).then(function(info){
+        return {card:c,key:key,info:info};
+      },function(err){return {card:c,key:key,error:err};});
+    });
+    Promise.all(results).then(function(list){
+      if(clozeLookup!==req||fsUid!==owner||clozeCloudEpoch!==epoch||state.reviewSession!==session)return;
+      clozeLookup=null;
+      list.forEach(function(r){
+        var key=r.key,sig=clozeSignature(r.card);
+        if(r.error){
+          var msg=r.error.code==='permission-denied'?'Firestore AI 문제 문서 접근 권한을 확인해 주세요.':'저장된 AI 문제를 불러오지 못했어요.';
+          clozeLookupErrors[key]={signature:sig,error:msg};clozeCloudError=msg;
+          // A valid previously saved/local pending question can still be studied.
+          var fallback=localClozeEntry(key);
+          if(fallback&&fallback.signature===sig){clozeCache[key]=fallback;clozeChecked[key]=sig;}
+          return;
+        }
+        var remote=r.info.entry,pending=cleanClozeEntry(clozePending[key]),local=localClozeEntry(key);
+        var chosen=remote;
+        // Never treat a stale local entry as the remote source of truth. A locally
+        // pending question is allowed until its write is confirmed.
+        if(pending&&(!chosen||pending.at>=chosen.at))chosen=pending;
+        if(!chosen&&local&&local.signature===sig){
+          // Previous versions may have saved a local-only question. Keep and sync it.
+          chosen=local;clozePending[key]=local;
+        }
+        if(chosen){clozeCache[key]=chosen;rememberClozeLocal(key,chosen);}else delete clozeCache[key];
+        // Existing legacy questions are reused without migration or extra writes.
+        // The old bank remains read-only.
+        clozeChecked[key]=sig;delete clozeLookupErrors[key];
+      });
+      if(!list.some(function(r){return !!r.error;})&&!clozeCloudSaving)clozeCloudError='';
+      persistClozeLocal();
+      if(Object.keys(clozePending).length)flushClozeCloud();
+      updateClozeSyncStatus();
+      if(state.activeTab==='review'&&state.reviewQueue&&!state.clozeRequest)renderReview();
+    });
   }
   function flushClozeCloud(){
     if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving)return;
     ensureClozeCloud();
-    if(!clozeCloudRef||!clozeCloudReady)return;
-    var owner=fsUid,epoch=clozeCloudEpoch,ref=clozeCloudRef,batch=Object.assign({},clozePending);
+    if(!clozeCloudRef||clozeCloudSaving)return;
+    var owner=fsUid,epoch=clozeCloudEpoch,collection=clozeCloudRef,batch={};
+    // Batch size is only a per-request safety bound, not a question retention limit.
+    Object.keys(clozePending).slice(0,100).forEach(function(k){batch[k]=clozePending[k];});
     clozeCloudSaving=true;clozeCloudError='';updateClozeSyncStatus();
-    // A transaction merges other device's updates instead of overwriting them.
-    Promise.resolve().then(function(){return firestore.runTransaction(function(tx){
-      return tx.get(ref).then(function(snap){
-        var d=snap.exists?snap.data():null;
-        if(d&&d.version!==1)throw new Error('Unknown AI question bank version');
-        var merged=Object.assign({},d&&d.entries&&typeof d.entries==='object'?d.entries:{});
-        Object.keys(batch).forEach(function(k){if(!merged[k]||(batch[k].at||0)>=(merged[k].at||0))merged[k]=batch[k];});
-        var cleaned=trimmedClozeBank(merged);
-        tx.set(ref,{version:1,entries:cleaned});
-        return cleaned;
+    Promise.all(Object.keys(batch).map(function(key){
+      return clozeQuestionRef(key,collection).then(function(ref){return {key:key,ref:ref,entry:cleanClozeEntry(batch[key])};});
+    })).then(function(jobs){
+      if(owner!==fsUid||epoch!==clozeCloudEpoch)throw new Error('account-changed');
+      var writer=firestore.batch();
+      jobs.forEach(function(job){
+        if(!job.entry)throw new Error('Invalid pending question');
+        // Independent document per item: writes never replace another item's problem.
+        writer.set(job.ref,Object.assign({version:2,key:job.key},job.entry));
       });
-    });}).then(function(cleaned){
+      return writer.commit();
+    }).then(function(){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
       Object.keys(batch).forEach(function(k){if(clozePending[k]===batch[k])delete clozePending[k];});
-      clozeCache=trimmedClozeBank(Object.assign({},cleaned,clozePending));
       persistClozeLocal();clozeCloudSaving=false;clozeCloudError='';updateClozeSyncStatus();
       if(Object.keys(clozePending).length)flushClozeCloud();
     }).catch(function(err){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
-      clozeCloudSaving=false;clozeCloudError=err&&err.code==='permission-denied'?'Firestore 보안 규칙에서 AI 문제 문서 쓰기를 확인해 주세요.':'AI 문제를 Firestore에 저장하지 못했어요';persistClozeLocal();updateClozeSyncStatus();
+      clozeCloudSaving=false;
+      clozeCloudError=err&&err.code==='permission-denied'?'Firestore 보안 규칙에서 새 AI 문제 문서 쓰기를 확인해 주세요.':'AI 문제를 Firestore에 저장하지 못했어요.';
+      persistClozeLocal();updateClozeSyncStatus();
     });
   }
   function retryClozeCloud(){
-    if(clozeCloudSaving)return;
-    stopClozeCloud();ensureClozeCloud();updateClozeSyncStatus();
+    if(clozeCloudSaving||clozeLookup)return;
+    clozeCloudError='';resetClozeLookups();clozeLegacyPromise=null;ensureClozeCloud();
+    if(Object.keys(clozePending).length)flushClozeCloud();
+    updateClozeSyncStatus();
+    if(state.activeTab==='review'&&state.reviewQueue){
+      var cur=state.reviewQueue[state.reviewIdx];
+      if(cur&&cur.goal==='cloze'&&!cur.quiz&&!state.clozeRequest){cur.quizError='';renderReview();}
+    }
   }
   function clozeMode(){
     return state.clozeMode==='written'?'written':'choice';
@@ -2354,14 +2454,39 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function loadClozeMode(){
     state.clozeMode='choice';
+    state.clozeTypes=null;
     if(fsUid) try { if(localStorage.getItem(CLOZE_CACHE_PREFIX+fsUid+':mode')==='written')state.clozeMode='written'; } catch(e){}
+  }
+  // Keep card identities and SRS tracks intact: only classify the already eligible cards.
+  var CLOZE_TYPES = { kword:'한자 예시 단어', vocab:'단어', grammar:'문법', expr:'표현' };
+  function clozeType(cur){
+    return cur.kword ? 'kword' : cur.eword ? 'expr' : cur.cat;
+  }
+  function clozeTypeSelected(cur){
+    return !!CLOZE_TYPES[clozeType(cur)] && (!state.clozeTypes || state.clozeTypes.indexOf(clozeType(cur))!==-1);
+  }
+  function toggleClozeType(type){
+    if(type==='all'){ state.clozeTypes=null; return; }
+    if(!Object.prototype.hasOwnProperty.call(CLOZE_TYPES,type))return;
+    var picked=state.clozeTypes ? state.clozeTypes.slice() : [];
+    var i=picked.indexOf(type);
+    if(i===-1)picked.push(type); else picked.splice(i,1);
+    state.clozeTypes=(!picked.length||picked.length===Object.keys(CLOZE_TYPES).length)?null:picked;
+  }
+  function clozeScopeHtml(){
+    var choices=[['all','전체 균형']].concat(Object.keys(CLOZE_TYPES).map(function(k){return [k,CLOZE_TYPES[k]];}));
+    return '<div class="direction-row cloze-scope-row" role="group" aria-label="빈칸 복습 출제 범위"><span class="direction-label">출제 범위</span>'+
+      choices.map(function(pair){
+        var active=pair[0]==='all'?!state.clozeTypes:!!state.clozeTypes&&state.clozeTypes.indexOf(pair[0])!==-1;
+        return '<button type="button" data-cloze-type="'+pair[0]+'" class="'+(active?'active':'')+'" aria-pressed="'+active+'">'+pair[1]+'</button>';
+      }).join('')+'</div><p class="record-help">'+(state.clozeTypes?'선택한 유형만 출제해요. 여러 유형을 함께 선택할 수 있어요.':'각 유형에서 한 문제씩 돌아가며 출제해요. 원하는 유형을 여러 개 선택해도 돼요.')+' (표현 속 단어는 표현에 포함)</p>';
   }
   function clozeModeHtml(){
     if(selectedReviewGoal()!=='cloze')return '';
     return '<div class="cloze-mode-panel"><div class="direction-row" role="group" aria-label="AI 빈칸 출제 방식"><span class="direction-label">출제 방식</span>'+
       ['choice','written'].map(function(mode){var active=clozeMode()===mode;return '<button type="button" data-cloze-mode="'+mode+'" class="'+(active?'active':'')+'" aria-pressed="'+active+'">'+(mode==='choice'?'객관식':'주관식')+'</button>';}).join('')+
       '</div><p class="record-help">한국어 해석과 AI 해설 제공 · '+(clozeMode()==='choice'?'보기 4개 중 선택':'일본어 직접 입력')+' · 생성한 문제는 PC·모바일에서 재사용해요.</p>'+
-      (!state.aiKey?'<p class="record-help">새 문제를 만들려면 Gemini API 키가 필요해요. <button type="button" class="ghost" id="cloze-settings">AI 설정</button></p>':'')+clozeCloudMarkup()+'</div>';
+      (!state.aiKey?'<p class="record-help">새 문제를 만들려면 Gemini API 키가 필요해요. <button type="button" class="ghost" id="cloze-settings">AI 설정</button></p>':'')+clozeScopeHtml()+clozeCloudMarkup()+'</div>';
   }
   var CLOZE_SYSTEM = [
     '한국인 일본어 학습자를 위한 문맥 빈칸 문제를 출제하는 정확한 교사다.',
@@ -2420,14 +2545,14 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if(!state.reviewQueue||state.activeTab!=='review')return;
     if(!state.aiKey){cur.quizError='새 문제를 생성하려면 Gemini API 키를 설정해 주세요.';renderReview();return;}
     if(state.clozeRequest)return;
-    var targets=[cur], keys=new Set([missedKey(cur)]);
+    if(!force&&fsUid&&!clozeWasChecked(cur)){
+      cur.quizError='';renderReview();return;
+    }
+    var targets=[cur];
     if(!force){
-      for(var n=idx+1;n<state.reviewQueue.length&&targets.length<CLOZE_BATCH;n++){
-        var c=refreshReviewCard(state.reviewQueue[n]);
-        if(c&&c.goal==='cloze'&&!keys.has(missedKey(c))&&!cachedCloze(c)){
-          keys.add(missedKey(c));targets.push(c);
-        }
-      }
+      clozeWindow(cur).slice(1).forEach(function(c){
+        if(clozeWasChecked(c)&&!clozeLookupFailed(c)&&!cachedCloze(c))targets.push(c);
+      });
     }
     var records=targets.map(function(c,i){return clozeRequestRecord(c,'q'+i,i===0?cur.quizPrevious:null);});
     var controller=typeof AbortController!=='undefined'?new AbortController():null;
@@ -2481,15 +2606,17 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     function current(){return state.activeTab==='review'&&state.reviewQueue&&state.reviewSession===session&&state.reviewIdx===idx;}
     function bind(id,fn){var el=document.getElementById(id);if(el)el.addEventListener('click',function(e){if(current())fn(e);});}
     var progress='<div class="review-progress"><span>'+(state.reviewRetry?'오답·애매함 다시 풀기 · ':'')+(idx+1)+' / '+state.reviewQueue.length+'</span><button type="button" class="ghost" id="leave-review">돌아가기</button></div>';
-    if(!cur.quiz&&!cur.quizForce&&!cur.quizError){
-      var cached=clozeCloudReady?cachedCloze(cur):null;
+    var lookupError=clozeLookupFailed(cur);
+    if(!cur.quiz&&!cur.quizForce&&!cur.quizError&&clozeWasChecked(cur)){
+      var cached=cachedCloze(cur);
       if(cached)installClozeQuestion(cur,cached);
     }
     if(!cur.quiz){
-      // 매 카드당 첫 진입에서만 자동 생성. 실패하면 사용자가 재시도를 선택한다.
-      var waitingCloud=!!fsUid&&!clozeCloudReady;
+      // Only the current and next few items are fetched. Never load the whole question collection.
+      var waitingCloud=!!fsUid&&!cur.quizForce&&!clozeWasChecked(cur)&&!lookupError&&!cur.quizError;
+      if(waitingCloud)lookupClozeWindow(cur);
       var busy=!!state.clozeRequest||waitingCloud;
-      var error=cur.quizError;
+      var error=cur.quizError||lookupError;
       panel.innerHTML=progress+'<div class="flashcard question-card cloze-wait" role="status" aria-live="polite"><h3>'+(error?'문제를 생성하지 못했어요':(waitingCloud?'저장된 AI 문제를 불러오는 중':busy?'AI가 문제를 만들고 있어요':'AI 빈칸 문제 준비 중'))+'</h3>'+
         '<p>'+esc(error||(waitingCloud?'다른 기기에서 만든 문제가 있는지 확인하고 있어요.':busy?'새 일본어 예문, 한국어 뜻과 해설을 생성하고 있어요.':'등록한 학습 항목으로 문제를 만들어요.'))+'</p>'+
         (busy?'<div class="cloze-loading" aria-hidden="true"></div>':'')+'</div><div class="review-actions">'+
@@ -2497,7 +2624,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<button type="button" class="secondary" id="cloze-skip">건너뛰기</button></div>'+
         (state.reviewHistory.length?'<div class="review-actions"><button type="button" class="ghost" id="undo-btn">직전 채점 되돌리기 (Z)</button></div>':'')+clozeCloudMarkup();
       updateClozeSyncStatus();
-      bind('leave-review',leaveReview);bind('cloze-skip',skipCloze);bind('cloze-retry',function(){clozeRequestCurrent(cur,!!cur.quizForce);});bind('cloze-open-settings',openSettings);bind('undo-btn',undoLastReview);
+      bind('leave-review',leaveReview);bind('cloze-skip',skipCloze);bind('cloze-retry',function(){if(clozeLookupFailed(cur)){delete clozeLookupErrors[missedKey(cur)];delete clozeChecked[missedKey(cur)];clozeLegacyPromise=null;cur.quizError='';renderReview();}else clozeRequestCurrent(cur,!!cur.quizForce);});bind('cloze-open-settings',openSettings);bind('undo-btn',undoLastReview);
       if(!busy&&!error)clozeRequestCurrent(cur,!!cur.quizForce);
       return;
     }
@@ -2712,15 +2839,47 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     return topics;
   }
   function listenCount(){ return reviewPool('all', 'listen', 'listening').length; }
+  function selectedReviewPool(mode, onlyCat){
+    var cards=reviewPool(mode,onlyCat);
+    return selectedReviewGoal()==='cloze'?cards.filter(clozeTypeSelected):cards;
+  }
+  function currentMissed(){
+    var list=getMissed().map(refreshReviewCard).filter(Boolean);
+    if(selectedReviewGoal()==='cloze')return list.filter(function(c){return c.goal==='cloze'&&clozeTypeSelected(c);});
+    return list;
+  }
+  function balanceClozeQueue(cards, mode){
+    var groups={}, types=shuffle(Object.keys(CLOZE_TYPES)), out=[];
+    types.forEach(function(type){groups[type]=[];});
+    cards.forEach(function(c){
+      var group=groups[clozeType(c)];
+      if(group)group.push(c);
+    });
+    // Earliest scheduled card comes first within each group; the groups take turns.
+    types.forEach(function(type){
+      shuffle(groups[type]);
+      if(mode==='due')groups[type].sort(function(a,b){
+        return reviewTrack(a.item,a.goal,a.cat).next.localeCompare(reviewTrack(b.item,b.goal,b.cat).next);
+      });
+    });
+    for(var round=0;out.length<cards.length;round++){
+      var added=0;
+      types.forEach(function(type){if(round<groups[type].length){out.push(groups[type][round]);added++;}});
+      if(!added)break;
+    }
+    return out;
+  }
   function buildQueue(mode, onlyCat){
-    var q = shuffle(reviewPool(mode, onlyCat));
+    var q = selectedReviewPool(mode, onlyCat);
+    if(selectedReviewGoal()==='cloze')return balanceClozeQueue(q,mode);
+    shuffle(q);
     if (mode === 'due') q.sort(function(a, b){
       return reviewTrack(a.item, a.goal, a.cat).next.localeCompare(reviewTrack(b.item, b.goal, b.cat).next);
     });
     return q;
   }
   function startReview(mode, onlyCat){
-    cancelClozeRequest();
+    cancelClozeRequest(); resetClozeLookups();
     var queue = buildQueue(mode, onlyCat);
     if (mode === 'due' && state.dailyCap !== 'all'){
       var cap = Math.max(1, parseInt(state.dailyCap, 10) || 30);
@@ -2784,8 +2943,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     return '<details class="fold" data-fold="'+key+'"'+((state.fold && state.fold[key]) ? ' open' : '')+'><summary>'+title+'</summary><div class="fold-body">'+inner+'</div></details>';
   }
 
-  function renderStatsPanel(){
-    var cards = reviewPool('all'), levels = [0,0,0,0,0,0,0], today = todayStr(), todayCount = 0, weakCount = 0;
+  function renderStatsPanel(selectedCards){
+    var cards = selectedCards || reviewPool('all'), levels = [0,0,0,0,0,0,0], today = todayStr(), todayCount = 0, weakCount = 0;
     cards.forEach(function(c){
       var t = reviewTrack(c.item, c.goal, c.cat);
       levels[t.box]++;
@@ -2850,30 +3009,49 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var panel = document.getElementById('panel-review');
     if (!panel) return;
     if (!state.reviewQueue){
-      var due = totalDue(), all = totalAll(), weak = totalWeak();
+      var isCloze=selectedReviewGoal()==='cloze';
+      var homeCards=isCloze?selectedReviewPool('all'):null;
+      var dueCards=isCloze?homeCards.filter(function(c){return reviewCardMatches(c,'due');}):null;
+      var due = isCloze?dueCards.length:totalDue(), all = isCloze?homeCards.length:totalAll(),
+        weak = isCloze?homeCards.filter(function(c){return reviewCardMatches(c,'weak');}).length:totalWeak();
       var cap = state.dailyCap === 'all' ? due : Math.min(due, Math.max(1, parseInt(state.dailyCap, 10) || 30));
-      var missed = getMissed().filter(function(c){ return !!refreshReviewCard(c); });
-      state.reviewMissed = missed;
+      state.reviewMissed = getMissed().filter(function(c){ return !!refreshReviewCard(c); });
+      var missed = currentMissed();
       var startButton = due ? '<button type="button" class="primary" id="start-due">오늘 복습 시작</button>' : '';
       var buttons = '';
       if (missed.length) buttons += '<button type="button" class="' + (due ? 'secondary' : 'primary') + '" id="start-retry">오늘 오답·애매함 ' + missed.length + '개 다시 풀기</button>';
       if (weak) buttons += '<button type="button" class="secondary" id="start-weak">취약 항목 ' + weak + '개 연습</button>';
-      var summary = Object.keys(CATS).map(function(cat){
+      if(isCloze&&all)buttons+='<button type="button" class="secondary" id="start-all">'+(state.clozeTypes?'선택 유형':'전체 유형')+' 연습 ('+all+'개)</button>';
+      var summary = isCloze ? Object.keys(CLOZE_TYPES).filter(function(type){return !state.clozeTypes||state.clozeTypes.indexOf(type)!==-1;}).map(function(type){
+        var n=dueCards.filter(function(c){return clozeType(c)===type;}).length;
+        return '<span class="review-count-item"><span>'+CLOZE_TYPES[type]+'</span><b class="'+CATS[type==='kword'?'kanji':type].color+'">'+n+'</b></span>';
+      }).join('') : Object.keys(CATS).map(function(cat){
         return '<span class="review-count-item"><span>' + CATS[cat].label + '</span><b class="' + CATS[cat].color + '">' + dueCount(cat) + '</b></span>';
       }).join('');
-      if (kwordList().length) summary += '<span class="review-count-item"><span>한자 예시 단어</span><b class="cat-kanji">' + kwordDue().length + '</b></span>';
-      if (ewordList().length) summary += '<span class="review-count-item"><span>표현 속 단어</span><b class="cat-expr">' + ewordDue().length + '</b></span>';
-      var catChips = Object.keys(CATS).map(function(cat){
+      if (!isCloze && kwordList().length) summary += '<span class="review-count-item"><span>한자 예시 단어</span><b class="cat-kanji">' + kwordDue().length + '</b></span>';
+      if (!isCloze && ewordList().length) summary += '<span class="review-count-item"><span>표현 속 단어</span><b class="cat-expr">' + ewordDue().length + '</b></span>';
+      var catChips = isCloze?'':Object.keys(CATS).map(function(cat){
         var n = reviewPool('all', cat).length;
         return n ? '<button type="button" class="cat-review-chip ' + CATS[cat].color + '" data-cat-review="' + cat + '">' + CATS[cat].label + ' <span>' + n + '</span></button>' : '';
       }).join('');
-      var kw = reviewPool('all', 'kword').length;
+      var kw = isCloze?0:reviewPool('all', 'kword').length;
       if (kw) catChips += '<button type="button" class="cat-review-chip cat-kanji" data-cat-review="kword">한자 예시 단어 <span>' + kw + '</span></button>';
-      JLPT_LEVELS.concat(['미분류']).forEach(function(level){
+      (isCloze?[]:JLPT_LEVELS.concat(['미분류'])).forEach(function(level){
         var n = reviewPool('all', 'kanji-level:' + level).length;
         if (n) catChips += '<button type="button" class="cat-review-chip cat-kanji" data-cat-review="kanji-level:' + esc(level) + '">' + esc(level) + ' <span>' + n + '</span></button>';
       });
-      var topics = reviewTopicList(), topicHtml = '';
+      var topics;
+      if(isCloze){
+        var byTopic=new Map();
+        homeCards.forEach(function(c){
+          var type=clozeType(c), name=c.item.topic || '';
+          if((type!=='grammar'&&type!=='expr')||!reviewText(name))return;
+          var key=type+':'+name, hit=byTopic.get(key);
+          if(hit)hit.count++;else byTopic.set(key,{cat:type,name:name,count:1});
+        });
+        topics=Array.from(byTopic.values());
+      }else topics=reviewTopicList();
+      var topicHtml = '';
       ['expr', 'grammar'].forEach(function(cat){
         var list = topics.filter(function(t){ return t.cat === cat; });
         if (!list.length) return;
@@ -2881,8 +3059,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
           list.map(function(t){ return '<option value="' + esc(t.name) + '">' + esc(t.name) + ' (' + t.count + '개)</option>'; }).join('') + '</select></div>';
       });
       var pickHtml = (catChips ? '<div class="cat-review-row">' + catChips + '</div>' : '') + topicHtml +
-        (all ? '<div class="review-start-row" style="margin-top:14px"><button type="button" class="secondary" id="start-all">전체 항목 연습 (' + all + '개)</button></div>' : '');
-      var titleHtml = due ? '오늘 예정 <strong>' + due + '</strong>개' : (all ? '오늘 예정된 복습을 마쳤어요' : '이 목표로 복습할 항목이 없어요');
+        (all && !isCloze ? '<div class="review-start-row" style="margin-top:14px"><button type="button" class="secondary" id="start-all">전체 항목 연습 (' + all + '개)</button></div>' : '');
+      var titleHtml = due ? (isCloze&&state.clozeTypes?'선택 유형 · ':'')+'오늘 예정 <strong>' + due + '</strong>개' : (all ? '오늘 예정된 복습을 마쳤어요' : '이 목표로 복습할 항목이 없어요');
       var statusText = due ? (due > cap ? '한 번에 ' + cap + '개씩 진행해요.' : '') : (all ? '' : (selectedReviewGoal() === 'cloze' ? '일본어 학습 항목과 뜻 또는 접속 형태를 등록하면 AI 빈칸 문제를 만들 수 있어요.' : '이 복습 목표에 맞는 뜻·읽기·접속형 등을 기록해 주세요.'));
       if(selectedReviewGoal()==='cloze')ensureClozeCloud();
       panel.innerHTML = renderDirectionRow() + clozeModeHtml() +
@@ -2891,9 +3069,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         (startButton ? '<div class="review-start-primary">' + startButton + '</div>' : '') + '</div>' +
         '<div class="review-count-summary" aria-label="분류별 오늘 예정 카드">' + summary + '</div>' +
         (buttons ? '<div class="review-start-row review-secondary-actions">' + buttons + '</div>' : '') +
-        foldBlock('pick', '골라서 연습', pickHtml) +
+        foldBlock('pick', isCloze?'주제별 연습':'골라서 연습', pickHtml) +
         foldBlock('settings', '복습 설정', renderSpeakToggle() + renderCapRow()) +
-        foldBlock('stats', '학습 현황', renderStatsPanel());
+        foldBlock('stats', '학습 현황', renderStatsPanel(homeCards));
       panel.querySelectorAll('details[data-fold]').forEach(function(d){ d.addEventListener('toggle', function(){ if (!state.fold) state.fold = {}; state.fold[d.dataset.fold] = d.open; }); });
       panel.querySelectorAll('[data-review-goal]').forEach(function(btn){
         btn.addEventListener('click', function(){
@@ -2904,6 +3082,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       });
       function bind(id, fn){ var el = document.getElementById(id); if (el) el.addEventListener('click', fn); }
       panel.querySelectorAll('[data-cloze-mode]').forEach(function(btn){btn.addEventListener('click',function(){setClozeMode(btn.getAttribute('data-cloze-mode'));renderReview();});});
+      panel.querySelectorAll('[data-cloze-type]').forEach(function(btn){
+        btn.addEventListener('click',function(){toggleClozeType(btn.getAttribute('data-cloze-type'));renderReview();});
+      });
       bind('cloze-settings',openSettings);updateClozeSyncStatus();
       bind('start-due', function(){ startReview('due'); });
       bind('start-all', function(){ startReview('all'); });
@@ -2936,7 +3117,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       state.reviewIdx++;
     }
     if (!cur){
-      var remaining = totalDue(), left = getMissed().filter(function(c){ return !!refreshReviewCard(c); }).length;
+      var remaining = selectedReviewPool('due').length, left = currentMissed().length;
       panel.innerHTML = '<div class="review-done"><h3 class="serif">이번 복습을 마쳤어요</h3><p>' +
         (remaining ? '오늘 예정된 카드가 ' + remaining + '개 남아 있어요.' : '선택한 목표의 오늘 예정된 복습을 마쳤어요.') + '</p>' +
         (left ? '<p>오늘 다시 확인할 항목이 ' + left + '개 있어요.</p>' : '') + '<div class="review-actions">' +
@@ -2999,7 +3180,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     else bindCardSwipe(card, function(){ advanceReview(false, session, idx); }, function(){ advanceReview(true, session, idx); });
   }
   function leaveReview(){
-    cancelClozeRequest();
+    cancelClozeRequest(); resetClozeLookups();
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     state.reviewQueue = null;
     state.reviewFlipped = false;
@@ -4749,7 +4930,7 @@ state.editMode[it.id] = false; refreshListOnly(cat);
       return false;
     }
     var keepAddDraft = hasDirtyEntry(panel);
-    cancelClozeRequest();
+    cancelClozeRequest(); resetClozeLookups();
     state.activeTab = cat;
     state.search[cat] = String(term || '').trim();
     state.kanaFilter[cat] = null;
