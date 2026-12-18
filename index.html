@@ -838,6 +838,12 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   :root[data-theme="dark"] .ai-diff-remove { color: #ffd4d8; background: #6a323b; }
   :root[data-theme="dark"] .ai-diff-add { color: #c6f5d8; background: #28533a; }
 
+  .storage-meter-rows{display:grid;gap:9px;margin-top:10px}
+  .storage-meter-row{display:grid;gap:4px;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:12px}
+  .storage-meter-row>div:first-child{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+  .storage-meter-row small,.storage-meter-row span{color:var(--muted)}
+  .storage-meter-track{height:6px;border-radius:4px;background:var(--paper2);overflow:hidden}
+  .storage-meter-track i{display:block;height:100%;border-radius:4px}
   .cloze-mode-panel { border:1px solid var(--line); border-radius:5px; padding:10px 13px; margin:0 0 14px; background:var(--paper-card); }
   .cloze-mode-panel .direction-row { margin-top:0; flex-wrap:wrap; }
   .cloze-mode-panel .record-help { margin:5px 0 0; }
@@ -1176,7 +1182,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   function isReviewEnabled(it){ return !!it; }
 
   // ---------- Firestore layer ----------
-  // Layout: users/{uid}/categories/{vocab|kanji|grammar|expr}  ->  { items: [...] }
+  // Legacy layout: users/{uid}/categories/{vocab|kanji|grammar|expr} -> { items: [...] }
+  // Kanji V2 uses a manifest and individual kanjiV2_* docs in the same collection.
   //         users/{uid}/categories/settings                    ->  { theme: "..." }
   var fsUid = null;
   var catRefs = {};
@@ -1218,7 +1225,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   document.addEventListener('input', markEntryDirty);
   document.addEventListener('change', markEntryDirty);
   window.addEventListener('beforeunload', function(e){
-    if (hasDirtyEntry(document) || pendingSaves){ e.preventDefault(); e.returnValue = ''; }
+    if (hasDirtyEntry(document) || pendingSaves || clozeBankBusy || clozeCloudSaving || (kanjiStore&&kanjiStore.pending.size)){ e.preventDefault(); e.returnValue = ''; }
   });
   // Shared focus handling for settings, reference tips and full search.
   var modalStack = [], modalBackground = null;
@@ -1321,6 +1328,389 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
 
   function catCollection(userId){ return firestore.collection('users').doc(userId).collection('categories'); }
 
+  // Kanji V2: generation-specific records in the existing categories collection.
+  // The old array stays untouched after activation. Failed staging generations are never read as live records.
+  var kanjiStore = null;
+  var KANJI_MANIFEST_ID = 'kanjiStorageV2';
+  function kanjiCanonical(value){
+    // Firestore maps may return keys in a different order. Compare all nested fields, not just IDs/count.
+    function normalize(v){
+      if(v===null || typeof v!=='object')return v;
+      if(Array.isArray(v))return v.map(normalize);
+      if(typeof v.toJSON==='function')return normalize(v.toJSON());
+      var out=Object.create(null);
+      Object.keys(v).sort().forEach(function(k){out[k]=normalize(v[k]);});
+      return out;
+    }
+    return JSON.stringify(normalize(value));
+  }
+  function kanjiCopy(v){
+    if(v===null||typeof v!=='object')return v;
+    if(Array.isArray(v))return v.map(kanjiCopy);
+    var proto=Object.getPrototypeOf(v);
+    if(proto!==null&&proto.constructor&&proto.constructor.name!=='Object')return v;
+    var out={};Object.keys(v).forEach(function(k){Object.defineProperty(out,k,{value:kanjiCopy(v[k]),enumerable:true,writable:true,configurable:true});});return out;
+  }
+  function kanjiKey(id){
+    if(typeof id!=='string'||!id.trim())throw Error('기존 한자 항목에 유효한 ID가 없어요. 원본을 수정하지 않았어요.');
+    var key=encodeURIComponent(id);
+    if(key.length>1200)throw Error('한자 항목 ID가 너무 길어요. 원본을 수정하지 않았어요.');
+    return key;
+  }
+  function kanjiRows(raw){
+    if(!raw||!Array.isArray(raw.items))throw Error('기존 한자 문서의 items 형식을 확인할 수 없어요.');
+    var ids=new Set();
+    return raw.items.map(function(item,i){
+      if(!item||typeof item!=='object'||Array.isArray(item))throw Error('한자 항목 형식이 올바르지 않아요.');
+      kanjiKey(item.id);
+      if(ids.has(item.id))throw Error('중복 한자 항목 ID가 있어요. 원본은 그대로 두었어요.');
+      ids.add(item.id);return {item:kanjiCopy(item),order:i};
+    });
+  }
+  function kanjiPrefix(gen){return 'kanjiV2_'+gen+'_';}
+  function kanjiDoc(coll,gen,id){return coll.doc(kanjiPrefix(gen)+kanjiKey(id));}
+  function kanjiQuery(coll,gen){
+    var prefix=kanjiPrefix(gen);
+    return coll.orderBy(firebase.firestore.FieldPath.documentId()).startAt(prefix).endBefore(prefix+'\uf8ff');
+  }
+  function kanjiValidManifest(d){return !!d&&d.version===2&&typeof d.generation==='string'&&/^[a-z0-9-]{8,100}$/.test(d.generation)&&d.backupDoc==='kanjiLegacyBackup_'+d.generation;}
+  function kanjiReadRows(snapshot,gen){
+    var map=new Map();
+    snapshot.docs.forEach(function(doc){
+      var r=doc.data();
+      if(!r||!r.item||typeof r.item!=='object'||Array.isArray(r.item)||!Number.isSafeInteger(r.order)||r.order<0)throw Error('개별 한자 문서 형식이 올바르지 않아요.');
+      var id=r.item.id;
+      if(doc.id!==kanjiPrefix(gen)+kanjiKey(id)||map.has(id))throw Error('개별 한자 문서 ID가 일치하지 않아요.');
+      map.set(id,{item:kanjiCopy(r.item),order:r.order});
+    });
+    return map;
+  }
+  function kanjiLive(s){return kanjiStore===s&&fsUid===s.owner;}
+  function kanjiStop(s){
+    if(!s)return;
+    ['markerUnsub','legacyUnsub','rowsUnsub'].forEach(function(k){if(s[k]){s[k]();s[k]=null;}});
+  }
+  function kanjiView(s){
+    if(!kanjiLive(s)||s.mode!=='v2')return;
+    var all=new Map(s.remote);
+    s.pending.forEach(function(r,id){if(r===null)all.delete(id);else all.set(id,r);});
+    data.kanji=Array.from(all.values()).sort(function(a,b){return a.order-b.order||a.item.id.localeCompare(b.item.id);}).map(function(r){return kanjiCopy(r.item);});
+  }
+  function kanjiRender(s){
+    if(!kanjiLive(s))return;
+    refreshSyncBadge();ewLexReset();
+    if(state.settingsOpen)renderSettings();
+    if(state.activeTab==='review'&&state.reviewQueue)return;
+    if(state.activeTab==='kanji'&&document.getElementById('kanji-list-container')){renderTabs();refreshListOnly('kanji');}
+    else renderAll();
+  }
+  function kanjiError(s,message,err){
+    if(!kanjiLive(s))return;
+    s.message=message;failedSaves.kanji=true;
+    if(err)console.error('kanji storage',err);
+    kanjiRender(s);
+  }
+  function kanjiWatchRows(s,manifest){
+    if(!kanjiLive(s))return;
+    if(s.mode==='v2'&&s.manifest&&s.manifest.generation===manifest.generation)return;
+    if(s.mode==='v2'&&s.pending.size){
+      loadedCategories.kanji=false;kanjiError(s,'저장 구조가 다른 창에서 바뀌었어요. 백업 후 다시 접속해 주세요.');return;
+    }
+    if(s.legacyUnsub){s.legacyUnsub();s.legacyUnsub=null;}
+    if(s.rowsUnsub){s.rowsUnsub();s.rowsUnsub=null;}
+    s.mode='v2';s.manifest=manifest;s.remote=new Map();s.maxOrder=-1;s.blocked=false;data.kanji=[];
+    loadedCategories.kanji=false;
+    s.rowsUnsub=kanjiQuery(s.coll,manifest.generation).onSnapshot({includeMetadataChanges:true},function(snap){
+      if(!kanjiLive(s)||s.blocked||s.manifest!==manifest)return;
+      // Do not replace local pending edits with snapshots that contain the SDK's optimistic writes.
+      if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
+      try{
+        s.remote=kanjiReadRows(snap,manifest.generation);
+        s.remote.forEach(function(r){s.maxOrder=Math.max(s.maxOrder,r.order);});
+        kanjiView(s);loadedCategories.kanji=true;
+        if(!s.pending.size&&!s.migrating)delete failedSaves.kanji;
+        kanjiRender(s);
+      }catch(e){loadedCategories.kanji=false;kanjiError(s,'개별 한자 문서를 검증하지 못했어요. 기존 배열로 자동 전환하지 않습니다.',e);}
+    },function(e){loadedCategories.kanji=false;kanjiError(s,'개별 한자 문서를 읽지 못했어요. 보안 규칙·연결을 확인하고 새로고침해 주세요.',e);});
+  }
+  function kanjiWatchLegacy(s){
+    if(!kanjiLive(s)||s.legacyUnsub)return;
+    s.mode='legacy';
+    s.legacyUnsub=s.legacyRef.onSnapshot({includeMetadataChanges:true},function(snap){
+      if(!kanjiLive(s)||s.blocked||s.mode!=='legacy')return;
+      if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
+      var raw=snap.exists?snap.data():{items:[]};
+      if(!raw||!Array.isArray(raw.items)){loadedCategories.kanji=false;kanjiError(s,'기존 한자 배열을 읽을 수 없어요. 원본은 변경하지 않았어요.');return;}
+      // Don't advance the comparison baseline while a local legacy transaction is queued.
+      if(!s.legacyWrites&&!s.legacyConflict){s.legacyExists=snap.exists;s.legacyCanonical=kanjiCanonical(raw);data.kanji=kanjiCopy(raw.items);}
+      loadedCategories.kanji=!s.migrating;
+      if(!s.migrating&&!s.legacyWrites&&!s.legacyConflict)delete failedSaves.kanji;
+      kanjiRender(s);
+    },function(e){loadedCategories.kanji=false;kanjiError(s,'기존 한자 문서를 읽을 수 없어요.',e);});
+  }
+  function attachKanjiStorage(coll,userId){
+    var s=kanjiStore={owner:userId,coll:coll,mode:'checking',legacyRef:coll.doc('kanji'),markerRef:coll.doc(KANJI_MANIFEST_ID),
+      remote:new Map(),pending:new Map(),maxOrder:-1,chain:Promise.resolve(),legacyWrites:0,migrating:false,message:'',manifest:null,legacyChanged:false};
+    catRefs.kanji=s.legacyRef;
+    // Wait for a server-confirmed marker, never assume missing from an offline cache.
+    s.markerUnsub=s.markerRef.onSnapshot({includeMetadataChanges:true},function(snap){
+      if(!kanjiLive(s))return;
+      if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
+      if(snap.exists){
+        var d=snap.data();
+        if(!kanjiValidManifest(d)){s.blocked=true;loadedCategories.kanji=false;kanjiError(s,'한자 저장 구조 표식이 올바르지 않아요. 쓰기를 중단했어요.');return;}
+        kanjiWatchRows(s,d);
+      }else if(s.mode==='v2'){
+        s.blocked=true;loadedCategories.kanji=false;kanjiError(s,'개별 저장 표식이 사라졌어요. 기존 배열로 자동 복귀하지 않아요.');
+      }else kanjiWatchLegacy(s);
+    },function(e){s.blocked=true;loadedCategories.kanji=false;kanjiError(s,'한자 저장 구조를 확인하지 못했어요. 연결·Firestore 보안 규칙을 확인해 주세요.',e);});
+  }
+  function kanjiBatchChanges(s,entries){
+    var writer=firestore.batch();
+    entries.forEach(function(pair){
+      var ref=kanjiDoc(s.coll,s.manifest.generation,pair[0]);
+      if(pair[1]===null)writer.delete(ref);else writer.set(ref,pair[1]);
+    });
+    return writer.commit();
+  }
+  function flushKanjiPending(s){
+    if(!kanjiLive(s)||s.mode!=='v2'||!loadedCategories.kanji)return Promise.resolve(false);
+    if(!s.pending.size)return Promise.resolve(true);
+    pendingSaves++;refreshSyncBadge();
+    var job=s.chain.catch(function(){}).then(async function(){
+      if(!kanjiLive(s)||!loadedCategories.kanji||s.mode!=='v2')return false;
+      // Writes are bounded and only changed/deleted records are sent; no extra document get() per edit.
+      var changes=Array.from(s.pending.entries());
+      for(var i=0;i<changes.length;i+=100){
+        if(!kanjiLive(s)||!loadedCategories.kanji)return false;
+        var chunk=changes.slice(i,i+100);
+        await kanjiBatchChanges(s,chunk);
+        if(!kanjiLive(s))return false;
+        chunk.forEach(function(pair){
+          if(pair[1]===null)s.remote.delete(pair[0]);else s.remote.set(pair[0],pair[1]);
+          if(s.pending.has(pair[0])&&s.pending.get(pair[0])===pair[1])s.pending.delete(pair[0]);
+        });
+      }
+      return true;
+    }).catch(function(e){console.error('kanji individual save failed',e);return false;});
+    s.chain=job;
+    return job.then(function(ok){
+      if(!kanjiLive(s))return false;
+      pendingSaves=Math.max(0,pendingSaves-1);
+      if(ok){if(!s.pending.size){delete failedSaves.kanji;s.message='';}}
+      else{failedSaves.kanji=true;s.message='일부 한자 변경을 저장하지 못했어요. 설정에서 다시 저장하거나 JSON 백업을 받아 주세요.';}
+      kanjiView(s);refreshSyncBadge();if(state.settingsOpen)renderSettings();
+      return ok;
+    });
+  }
+  function pushKanjiCategory(ids){
+    var s=kanjiStore;
+    if(!s||!kanjiLive(s)||s.blocked||!loadedCategories.kanji||s.migrating){failedSaves.kanji=true;refreshSyncBadge();return Promise.resolve(false);}
+    if(s.mode==='legacy'){
+      if(s.legacyConflict){alert('다른 기기의 변경과 충돌했어요. 현재 데이터를 백업한 후 새로고침해 주세요.');return Promise.resolve(false);}
+      // Until the user elects migration, retain the legacy layout. The marker and old document
+      // are checked transactionally so another upgraded client cannot migrate over this write.
+      var rows=kanjiCopy(data.kanji);
+      s.legacyWrites++;pendingSaves++;refreshSyncBadge();
+      var job=s.chain.catch(function(){}).then(async function(){
+        if(!kanjiLive(s)||s.mode!=='legacy'||s.migrating||s.legacyConflict)return false;
+        var expected=s.legacyCanonical, expectedExists=s.legacyExists;
+        var written=await firestore.runTransaction(async function(tx){
+          var marker=await tx.get(s.markerRef), old=await tx.get(s.legacyRef);
+          if(marker.exists)throw Error('다른 기기에서 한자 저장 구조를 전환했어요. 새로고침 후 다시 저장해 주세요.');
+          var raw=old.exists?old.data():{items:[]};
+          if(old.exists!==expectedExists||kanjiCanonical(raw)!==expected){var e=Error('다른 기기에서 기존 한자 기록을 수정했어요.');e.legacyConflict=true;throw e;}
+          var next=Object.assign({},raw,{items:rows});
+          tx.set(s.legacyRef,next);return next;
+        });
+        if(!kanjiLive(s)||s.mode!=='legacy')return false;
+        s.legacyCanonical=kanjiCanonical(written);s.legacyExists=true;
+        return true;
+      }).catch(function(e){console.error('kanji legacy save failed',e);if(e&&e.legacyConflict){s.legacyConflict=true;s.message='다른 기기와 변경 사항이 충돌했어요. 현재 데이터를 백업한 후 새로고침해 주세요.';}return false;});
+      s.chain=job;
+      return job.then(function(ok){
+        if(!kanjiLive(s))return false;
+        s.legacyWrites=Math.max(0,s.legacyWrites-1);pendingSaves=Math.max(0,pendingSaves-1);
+        if(ok)delete failedSaves.kanji;else failedSaves.kanji=true;
+        refreshSyncBadge();return ok;
+      });
+    }
+    if(s.mode!=='v2')return Promise.resolve(false);
+    try{
+      var live=new Map(data.kanji.map(function(it){kanjiKey(it.id);return [it.id,it];}));
+      if(live.size!==data.kanji.length)throw Error('중복 한자 ID');
+      var chosen=ids?Array.from(new Set(ids)):Array.from(new Set(Array.from(live.keys()).concat(Array.from(s.remote.keys()),Array.from(s.pending.keys()))));
+      chosen.forEach(function(id){
+        kanjiKey(id);
+        var old=s.pending.has(id)?s.pending.get(id):s.remote.get(id), it=live.get(id);
+        if(!it){if(old)s.pending.set(id,null);return;}
+        if(old&&kanjiCanonical(old.item)===kanjiCanonical(it))return;
+        s.pending.set(id,{item:kanjiCopy(it),order:old?old.order:++s.maxOrder});
+      });
+    }catch(e){kanjiError(s,'변경할 한자 항목의 ID를 확인해 주세요.',e);return Promise.resolve(false);}
+    return flushKanjiPending(s);
+  }
+  async function performKanjiMigration(s){
+    // Every attempt has an independent namespace. Failed attempts cannot overwrite an active generation.
+    var gen=uid()+uid(), backupId='kanjiLegacyBackup_'+gen, backupRef=s.coll.doc(backupId);
+    function guard(){if(!kanjiLive(s))throw Error('계정이 변경됐어요.');}
+    function progress(msg){guard();s.message=msg;if(state.settingsOpen)renderSettings();}
+    var marker=await s.markerRef.get({source:'server'});guard();
+    if(marker.exists)throw Error('이미 저장 구조가 전환되었어요. 새로고침해 주세요.');
+    var source=await s.legacyRef.get({source:'server'});guard();
+    var raw=source.exists?source.data():{items:[]}, canonical=kanjiCanonical(raw), rows=kanjiRows(raw);
+    // The original is not updated/deleted by migration. Also make a separate original-format copy.
+    progress('원본 '+rows.length+'개를 별도 백업하는 중…');
+    await backupRef.set(raw);guard();
+    var backup=await backupRef.get({source:'server'});guard();
+    if(!backup.exists||kanjiCanonical(backup.data())!==canonical)throw Error('서버 백업 확인에 실패했어요.');
+    for(var offset=0;offset<rows.length;offset+=100){
+      guard();var batch=firestore.batch();
+      rows.slice(offset,offset+100).forEach(function(r){batch.set(kanjiDoc(s.coll,gen,r.item.id),r);});
+      await batch.commit();progress('개별 문서 복사 중 · '+Math.min(offset+100,rows.length)+' / '+rows.length+'개');
+    }
+    progress('새 문서의 개수와 모든 필드를 다시 검증하는 중…');
+    var copy=kanjiReadRows(await kanjiQuery(s.coll,gen).get({source:'server'}),gen);guard();
+    if(copy.size!==rows.length||rows.some(function(r){return !copy.has(r.item.id)||kanjiCanonical(copy.get(r.item.id))!==kanjiCanonical(r);}))throw Error('복사본과 원본 내용이 다릅니다. 전환하지 않았어요.');
+    // Only this transaction switches the live view. A competing migration/old-client edit before
+    // commit forces a retry and then abort, preserving both old source and the untouched live mode.
+    progress('원본이 그대로인지 최종 확인하는 중…');
+    var manifest={version:2,generation:gen,backupDoc:backupId,migratedCount:rows.length,sourceExists:source.exists,migratedAt:new Date().toISOString()};
+    await firestore.runTransaction(async function(tx){
+      guard();
+      var currentMarker=await tx.get(s.markerRef), currentSource=await tx.get(s.legacyRef);
+      guard();
+      if(currentMarker.exists)throw Error('다른 기기에서 먼저 전환했어요. 새로고침해 주세요.');
+      if(currentSource.exists!==source.exists||kanjiCanonical(currentSource.exists?currentSource.data():{items:[]})!==canonical)throw Error('전환 중 다른 기기에서 기존 한자를 수정했어요. 모든 기기를 닫고 다시 시도해 주세요.');
+      tx.set(s.markerRef,manifest);
+    });
+    guard();return manifest;
+  }
+  function startKanjiMigration(){
+    var s=kanjiStore;
+    if(!s||!kanjiLive(s)||s.mode!=='legacy'||s.legacyConflict||s.migrating||!loadedCategories.kanji)return;
+    if(pendingSaves||Object.keys(failedSaves).length||Object.keys(CATS).some(function(c){return !loadedCategories[c];})||hasDirtyEntry(document)||state.reviewQueue){
+      alert('모든 기록 저장이 끝나고 복습·수정 화면에서 나온 뒤 진행해 주세요.');return;
+    }
+    if(!confirm('PC·모바일의 다른 학습장 탭(특히 구버전)을 모두 닫았고, JSON 백업을 저장하셨나요?\n\n원본은 그대로 보존하고 검증된 복사본만 활성화합니다. 전환 후 모든 기기에서 최신 HTML만 사용해야 해요.'))return;
+    s.migrating=true;loadedCategories.kanji=false;pendingSaves++;refreshSyncBadge();renderSettings();
+    return performKanjiMigration(s).then(function(manifest){
+      if(!kanjiLive(s))return false;
+      s.message='검증 완료 · '+manifest.migratedCount+'개 항목 전환 성공. 원본과 백업은 그대로 남아 있어요.';
+      kanjiWatchRows(s,manifest);return true;
+    }).catch(function(e){
+      if(!kanjiLive(s))return false;
+      console.error('kanji migration failed',e);
+      s.message='전환 결과를 다시 확인해 주세요: '+(e&&e.message||'연결 오류')+' 원본 배열은 삭제하지 않았어요.';
+      // If the commit outcome was uncertain, fail closed until the server marker is checked again.
+      return s.markerRef.get({source:'server'}).then(function(snap){
+        if(!kanjiLive(s))return false;
+        if(snap.exists&&kanjiValidManifest(snap.data()))kanjiWatchRows(s,snap.data());
+        else if(!snap.exists&&s.mode==='legacy')loadedCategories.kanji=true;
+        else{loadedCategories.kanji=false;failedSaves.kanji=true;}
+        return false;
+      }).catch(function(){if(kanjiLive(s)){loadedCategories.kanji=false;failedSaves.kanji=true;}return false;});
+    }).then(function(ok){
+      if(!kanjiLive(s))return false;
+      s.migrating=false;pendingSaves=Math.max(0,pendingSaves-1);
+      if(s.mode==='legacy'&&!failedSaves.kanji)loadedCategories.kanji=true;
+      kanjiRender(s);return ok;
+    });
+  }
+  async function checkKanjiLegacy(download){
+    var s=kanjiStore;if(!s||!kanjiLive(s)||s.mode!=='v2'||s.migrating)return;
+    try{
+      var pair=await Promise.all([s.legacyRef.get({source:'server'}),s.coll.doc(s.manifest.backupDoc).get({source:'server'})]);
+      if(!kanjiLive(s))return;
+      if(!pair[1].exists)throw Error('전환 당시 백업 문서를 찾을 수 없어요.');
+      var raw=pair[0].exists?pair[0].data():{items:[]};
+      s.legacyChanged=pair[0].exists!==s.manifest.sourceExists||kanjiCanonical(raw)!==kanjiCanonical(pair[1].data());
+      s.message=s.legacyChanged?'구버전에서 원본 배열을 변경한 기록이 있어요. 현재 개별 문서는 그대로이며 자동 합치지 않았어요. 원본을 내려받아 비교해 주세요.':'구버전 배열이 전환 당시 백업과 일치해요.';
+      if(download){
+        if(Object.keys(CATS).some(function(c){return !loadedCategories[c];}))throw Error('전체 기록을 불러온 뒤 다시 내려받아 주세요.');
+        if(!raw||!Array.isArray(raw.items))throw Error('원본 배열 형식을 확인해 주세요.');
+        var payload=buildBackupPayload();payload.data.kanji=kanjiCopy(raw.items);
+        var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}), url=URL.createObjectURL(blob), a=document.createElement('a');
+        a.href=url;a.download='한자_이전배열_'+todayStr()+'.json';document.body.appendChild(a);a.click();document.body.removeChild(a);
+        setTimeout(function(){URL.revokeObjectURL(url);},1000);
+      }
+    }catch(e){if(kanjiLive(s))s.message='원본 확인 실패 · '+(e&&e.message||'연결 오류');}
+    if(kanjiLive(s)&&state.settingsOpen)renderSettings();
+  }
+  function renderKanjiStorageSettings(){
+    var s=kanjiStore, count=data.kanji.length;
+    if(!s)return '';
+    var status=s.migrating?'전환 진행 중':s.mode==='v2'?'한자별 문서 사용 중':s.mode==='legacy'?'기존 배열 사용 중':'저장 구조 확인 중';
+    return '<div class="settings-section"><h3>한자 저장 구조</h3><div class="record-help"><b>'+esc(status)+'</b> · '+count+'개 항목</div>'+
+      (s.mode==='legacy'&&!s.migrating?'<p class="settings-help">먼저 위에서 JSON을 백업하고 다른 기기의 학습장을 모두 닫아 주세요. 복사·검증을 완료해야 전환되며 기존 배열과 별도 서버 백업을 삭제하지 않아요.</p><div class="direction-row"><button type="button" id="kanji-migrate"'+(!loadedCategories.kanji?' disabled':'')+'>한자별 저장으로 안전하게 전환</button></div>':'')+
+      (s.mode==='v2'&&!s.migrating?'<p class="settings-help">이제 변경한 한자 문서만 저장해요. 모든 기기에서 최신 파일을 사용하세요. 구버전에서 입력한 데이터는 자동 합쳐지지 않아요.</p><div class="direction-row"><button type="button" id="kanji-check-old">이전 배열 변경 확인</button><button type="button" id="kanji-export-old">이전 배열 백업 내려받기</button></div>':'')+
+      (s.pending.size&&!s.migrating?'<div class="direction-row"><button type="button" id="kanji-retry-save">한자 변경 '+s.pending.size+'개 다시 저장</button></div>':'')+
+      (s.message?'<p class="settings-help" role="status" aria-live="polite">'+esc(s.message)+'</p>':'')+'</div>';
+  }
+
+  // Firestore Standard document-size estimate using the documented UTF-8/type formula.
+  // Read the server docs only on request; no polling and no extra reads per edit.
+  var FIRESTORE_DOCUMENT_MAX = 1048576;
+  var storageMeter=null, storageMeterBusy=false, storageMeterTicket=0;
+  function fsStringSize(value){return new TextEncoder().encode(String(value)).length+1;}
+  function fsPathSize(path){return String(path).split('/').filter(Boolean).reduce(function(n,s){return n+fsStringSize(s);},16);}
+  function fsValueSize(v){
+    if(v===null||typeof v==='boolean')return 1;
+    if(typeof v==='number'||v instanceof Date)return 8;
+    if(typeof v==='string')return fsStringSize(v);
+    if(Array.isArray(v))return v.reduce(function(n,x){return n+fsValueSize(x);},0);
+    if(v&&typeof v==='object'){
+      if(typeof v.toMillis==='function'&&typeof v.seconds==='number')return 8;
+      if(typeof v.toUint8Array==='function')return v.toUint8Array().byteLength;
+      if(typeof v.latitude==='number'&&typeof v.longitude==='number'&&typeof v.isEqual==='function')return 16;
+      if(typeof v.path==='string'&&v.firestore&&typeof v.isEqual==='function')return fsPathSize(v.path);
+      return 32+Object.keys(v).reduce(function(n,k){return n+fsStringSize(k)+fsValueSize(v[k]);},0);
+    }
+    throw Error('지원하지 않는 필드 형식');
+  }
+  function fsDocumentSize(path,value){
+    return fsPathSize(path)+32+Object.keys(value).reduce(function(n,k){return n+fsStringSize(k)+fsValueSize(value[k]);},0);
+  }
+  function meterSizeText(n){return (n/1024).toLocaleString('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1})+' KiB';}
+  function meterRow(name,bytes,detail){
+    return {name:name,bytes:bytes,detail:detail||''};
+  }
+  async function measureStorage(){
+    if(!fsUid||storageMeterBusy)return;
+    var owner=fsUid,ticket=++storageMeterTicket,coll=catCollection(owner),base='users/'+owner+'/categories/';
+    storageMeterBusy=true;storageMeter=null;if(state.settingsOpen)renderSettings();
+    var ids=['kanji','vocab','grammar','expr','aiClozeBank'];
+    var rows=await Promise.all(ids.map(async function(id){
+      try{
+        var snap=await clozeReadWithTimeout(coll.doc(id).get({source:'server'}));
+        if(!snap.exists)return meterRow(id,null,'문서 없음');
+        var d=snap.data(),info=Array.isArray(d.items)?d.items.length.toLocaleString('ko-KR')+'개 항목':d.entries&&typeof d.entries==='object'?Object.keys(d.entries).length.toLocaleString('ko-KR')+'개 문제':'';
+        if(id==='kanji'&&kanjiStore&&kanjiStore.mode==='v2')info+=' · 이전 배열(보존 원본)';
+        return meterRow(id,fsDocumentSize(base+id,d),info);
+      }catch(e){return meterRow(id,null,'읽기 실패 · 권한 또는 연결 확인');}
+    }));
+    if(owner!==fsUid||ticket!==storageMeterTicket)return;
+    if(kanjiStore&&kanjiStore.mode==='v2'&&loadedCategories.kanji){
+      var max=0;
+      kanjiStore.remote.forEach(function(r,id){max=Math.max(max,fsDocumentSize(base+kanjiPrefix(kanjiStore.manifest.generation)+kanjiKey(id),r));});
+      rows.splice(1,0,meterRow('한자별 문서 중 최대',max,kanjiStore.remote.size.toLocaleString('ko-KR')+'개 동기화 · 현재 서버 수신 자료 기준'));
+    }
+    storageMeter={rows:rows,at:new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})};storageMeterBusy=false;
+    if(state.settingsOpen)renderSettings();
+  }
+  function renderStorageMeter(){
+    var html='<div class="settings-section"><h3>Firestore 문서 용량</h3><p class="settings-help">필요할 때만 서버 문서를 5개 확인해 공식 바이트 계산식으로 추정해요. 문서당 한도 1,024 KiB (1 MiB). 색인·네트워크 요금은 별도예요.</p><div class="direction-row"><button type="button" id="storage-measure"'+(storageMeterBusy?' disabled':'')+'>'+ (storageMeterBusy?'확인 중…':'문서 용량 확인')+'</button></div>';
+    if(storageMeter){
+      html+='<p class="record-help">확인 '+esc(storageMeter.at)+' · 실제 값에 근사한 계산</p><div class="storage-meter-rows">'+storageMeter.rows.map(function(r){
+        var pct=r.bytes===null?null:r.bytes/FIRESTORE_DOCUMENT_MAX*100;
+        return '<div class="storage-meter-row"><div><b>'+esc(r.name)+'</b> '+(r.bytes===null?'':'<span>'+esc(meterSizeText(r.bytes))+' / 1,024 KiB · '+pct.toFixed(1)+'%</span>')+'</div>'+
+          (pct===null?'':'<div class="storage-meter-track" role="img" aria-label="문서 한도 '+pct.toFixed(1)+'퍼센트"><i style="width:'+Math.min(100,pct)+'%;background:'+(pct>=90?'#b95757':pct>=70?'#a16b23':'var(--jade)')+'"></i></div>')+
+          (r.detail?'<small>'+esc(r.detail)+'</small>':'')+'</div>';
+      }).join('')+'</div>';
+    }
+    return html+'</div>';
+  }
+
   function attachFirestore(userId){
     fsUid = userId;
     loadClozeMode();
@@ -1328,6 +1718,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     setSyncBadge('loading');
     var coll = catCollection(userId);
     Object.keys(CATS).forEach(function(cat){
+      if(cat==='kanji'){attachKanjiStorage(coll,userId);return;}
       var ref = coll.doc(cat);
       catRefs[cat] = ref;
       var unsub = ref.onSnapshot(function(snap){
@@ -1388,6 +1779,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     refreshSyncBadge();
   }
   function detachFirestore(){
+    storageMeterTicket++;storageMeter=null;storageMeterBusy=false;
+    kanjiStop(kanjiStore);kanjiStore=null;
     cancelClozeRequest(); stopClozeCloud();
     clozeCacheOwner = null; clozeCache = {}; clozePending = {};
     unsubscribers.forEach(function(u){ u(); });
@@ -1403,8 +1796,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     renderStreakBadge();
     TAB_ORDER.forEach(function(k){ var p = document.getElementById('panel-' + k); if (p) p.innerHTML = ''; });
   }
-  function pushCategory(cat){
+  function pushCategory(cat, kanjiIds){
     ewLexReset();
+    if(cat==='kanji')return pushKanjiCategory(kanjiIds);
     if (!catRefs[cat] || !loadedCategories[cat]){
       failedSaves[cat] = true; refreshSyncBadge();
       return Promise.resolve(false);
@@ -1444,7 +1838,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     else { item = Object.assign({ id:uid(), created:todayStr(), box:0, next:todayStr() }, fields); data[cat].push(item); }
     if (form){ form._pendingItemId = item.id; form._saving = true; }
     var savedFields = entryFingerprint(form);
-    return pushCategory(cat).then(function(ok){
+    return pushCategory(cat,[item.id]).then(function(ok){
       if (form) form._saving = false;
       if (!ok){ alert('저장하지 못했어요. 작성 내용은 유지돼요. 연결을 확인하고 다시 저장해 주세요.'); return false; }
       var unchanged = entryFingerprint(form) === savedFields;
@@ -1462,7 +1856,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (form) form._saving = true;
     var savedFields = entryFingerprint(form);
     Object.assign(it, fields);
-    return pushCategory(cat).then(function(ok){
+    return pushCategory(cat,[id]).then(function(ok){
       if (form) form._saving = false;
       if (!ok){ state.editMode[id] = true; alert('저장하지 못했어요. 작성 내용은 유지돼요. 다시 저장해 주세요.'); return false; }
       if (entryFingerprint(form) === savedFields){ clearEntryDraft(form); state.editMode[id] = false; }
@@ -1472,9 +1866,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     });
   }
   function deleteItem(cat, id){
+    if(!loadedCategories[cat]){alert('기록을 불러온 뒤 삭제해 주세요.');return;}
     clearEntryDraft(document.getElementById('edit-' + id + '-form'));
     data[cat] = data[cat].filter(function(it){ return it.id !== id; });
-    pushCategory(cat);
+    pushCategory(cat,[id]);
     refreshListOnly(cat);
   }
   function dueItems(cat){
@@ -1736,15 +2131,15 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var it = data[cat].find(function(x){ return x.id === id; });
     if (!it || !reviewAllowed(it)) return;
     gradeReviewTrack(it, goal || reviewBaseGoal(cat, it), cat, remembered, practiceOnly);
-    pushCategory(cat);
+    pushCategory(cat,[id]);
   }
   function reviewKanjiWord(key, remembered, goal, practiceOnly){
-    var changed = false;
-    eachKwordMatch(key, function(w){
+    var changed = new Set();
+    eachKwordMatch(key, function(w,path,kanjiId){
       gradeReviewTrack(w, goal || 'meaning', 'vocab', remembered, practiceOnly);
-      changed = true;
+      changed.add(kanjiId);
     });
-    if (changed) pushCategory('kanji');
+    if (changed.size) pushCategory('kanji',Array.from(changed));
   }
 
   // 되돌리기는 이번 목표의 기록만 복원해 다른 목표의 진행 상황을 보존한다.
@@ -1765,7 +2160,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if (!reviewAllowed(k)) return;
       ensureNested(k).forEach(function(g, gi){
         (g.words || []).forEach(function(w, wi){
-          if (w && reviewAllowed(w) && w.word && wordKey(w) === key) fn(w, k.id + ':' + gi + ':' + wi);
+          if (w && reviewAllowed(w) && w.word && wordKey(w) === key) fn(w, k.id + ':' + gi + ':' + wi,k.id);
         });
       });
     });
@@ -1789,18 +2184,21 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var ew = findEword(snap.key);
       if (ew && snap.state){ putSrs(ew, snap.state); pushCategory('expr'); }
     } else if (snap.kword){
-      eachKwordMatch(snap.key, function(w, path){
+      var changed=new Set();
+      eachKwordMatch(snap.key, function(w, path, kanjiId){
         var old = snap.states.find(function(s){ return s.path === path; });
-        if (old) putSrs(w, old.state);
+        if (old){putSrs(w, old.state);changed.add(kanjiId);}
       });
-      pushCategory('kanji');
+      if(changed.size)pushCategory('kanji',Array.from(changed));
     } else if (snap.state){
       var it = data[snap.cat].find(function(x){ return x.id === snap.id; });
-      if (it){ putSrs(it, snap.state); pushCategory(snap.cat); }
+      if (it){ putSrs(it, snap.state); pushCategory(snap.cat,[snap.id]); }
     }
   }
   function undoLastReview(){
     if (!state.reviewQueue || !state.reviewHistory.length || state.reviewAdvancing) return;
+    var undoCard=state.reviewHistory[state.reviewHistory.length-1].cur;
+    if(undoCard&&(undoCard.kword||undoCard.cat==='kanji')&&!loadedCategories.kanji){alert('한자 기록을 다시 불러온 후 되돌려 주세요.');return;}
     cancelClozeRequest();
     var last = state.reviewHistory.pop();
     restoreSnapshot(last.snap);
@@ -1860,6 +2258,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (!state.reviewQueue || state.reviewAdvancing || !state.reviewFlipped) return;
     if (expectedSession !== undefined && (state.reviewSession !== expectedSession || state.reviewIdx !== expectedIndex)) return;
     if (state.reviewIdx >= state.reviewQueue.length) return;
+    var card=state.reviewQueue[state.reviewIdx];
+    if((card.kword||card.cat==='kanji')&&!loadedCategories.kanji){alert('한자 기록을 다시 불러온 후 채점해 주세요.');return;}
     state.reviewAdvancing = true;
     try {
       applyReview(state.reviewQueue[state.reviewIdx], remembered);
@@ -2228,8 +2628,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (accepted.some(function(v){var n=clozeNormalize(v);return n!==clozeNormalize(answer) && seen.has(n);})) return null;
     return {sentence:sentence,translation:translation,answer:answer,explanation:explanation,options:options,accepted:accepted};
   }
-  // The old aiClozeBank is a read-only fallback. New questions live in individual
-  // documents under the existing account's categories collection. No count cap.
+  // AI question records are kept in one bank. No arbitrary count cap; Firestore has a hard document size limit.
   function cleanClozeEntry(entry){
     if(!entry||typeof entry!=='object'||typeof entry.signature!=='string')return null;
     var question=clozeValidQuestion(entry.question);
@@ -2276,9 +2675,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function clozeCloudMarkup(){return '<div class="cloze-sync" data-cloze-sync></div>';}
   function resetClozeLookups(){
-    clozeLookup=null;clozeChecked={};clozeLookupErrors={};
+    clozeLookup=null;clozeChecked={};clozeLookupErrors={};clozeLegacyPromise=null;
   }
   function stopClozeCloud(){
+    clozeBankOpTicket++;clozeBankBusy=false;clozeBankNotice='';
     clozeCloudEpoch++;
     clozeCloudRef=null;clozeCloudError='';clozeCloudSaving=false;clozeLegacyPromise=null;
     resetClozeLookups();
@@ -2306,36 +2706,156 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       Promise.resolve(promise).then(function(v){clearTimeout(timer);resolve(v);},function(e){clearTimeout(timer);reject(e);});
     });
   }
+  // One physical document for new AI problems. Previous individual documents are only
+  // read for compatibility until the user consolidates them; deletion is a separate opt-in.
+  var clozeBankBusy=false,clozeBankNotice='',clozeBankOpTicket=0;
+  function clozeBankPath(owner){return 'users/'+owner+'/categories/aiClozeBank';}
+  function validBankPayload(raw){
+    if(!raw||raw.version!==1||!raw.entries||typeof raw.entries!=='object'||Array.isArray(raw.entries))
+      throw Error('AI 문제 모음의 형식을 확인할 수 없어요. 원본을 수정하지 않았어요.');
+    return raw;
+  }
+  function clozeBankFromSnap(snap){return snap.exists?validBankPayload(snap.data()):{version:1,entries:{}};}
+  function bankEntriesCopy(entries){
+    var out={};Object.keys(entries||{}).forEach(function(k){Object.defineProperty(out,k,{value:entries[k],enumerable:true,writable:true,configurable:true});});return out;
+  }
+  function setBankEntry(entries,key,e){
+    if(typeof key!=='string'||!key||fsStringSize(key)>1501||/^__.*__$/.test(key))throw Error('AI 문제 키가 Firestore 필드명 한도를 초과했어요.');
+    Object.defineProperty(entries,key,{value:e,enumerable:true,writable:true,configurable:true});
+  }
+  function newestClozeEntry(previous,incoming){
+    if(!previous)return incoming;
+    if(!incoming)return previous;
+    return incoming.at>previous.at?incoming:previous;
+  }
+  function bankEntryEqual(a,b){
+    var x=cleanClozeEntry(a),y=cleanClozeEntry(b);
+    return !!x&&!!y&&kanjiCanonical(x)===kanjiCanonical(y);
+  }
+  function mergedBank(raw,incoming,consolidate,owner){
+    var next=Object.assign({},raw,{version:1,entries:bankEntriesCopy(raw.entries)});
+    Object.keys(incoming).forEach(function(key){
+      var old=Object.prototype.hasOwnProperty.call(next.entries,key)?next.entries[key]:null;
+      var e=cleanClozeEntry(incoming[key]),existing=cleanClozeEntry(old);
+      if(!e)throw Error('저장할 AI 문제 형식을 확인해 주세요.');
+      if(old&&!existing)throw Error('같은 키의 기존 AI 문제 형식이 달라요. 덮어쓰지 않았어요.');
+      if(existing&&e.at===existing.at&&!bankEntryEqual(existing,e))throw Error('동일한 시각에 서로 다른 문제 기록이 있어요. 원본을 보존했어요.');
+      if(!existing||e.at>existing.at)setBankEntry(next.entries,key,e);
+    });
+    if(consolidate)next.consolidatedAt=new Date().toISOString();
+    // No arbitrary question count. Do not remove old problems to fit the hard service limit.
+    if(fsDocumentSize(clozeBankPath(owner),next)>=FIRESTORE_DOCUMENT_MAX){
+      var error=Error('AI 문제 모음이 Firestore 문서 1MiB 한도를 넘어가요. 기존 문제는 삭제하지 않았어요.');
+      error.code='bank-size-limit';throw error;
+    }
+    return next;
+  }
+  function clozeOldQuery(collection){
+    return collection.orderBy(firebase.firestore.FieldPath.documentId()).startAt('aiClozeQ_').endBefore('aiClozeQ_\uf8ff');
+  }
+  async function oldQuestionRows(collection){
+    var snap=await clozeReadWithTimeout(clozeOldQuery(collection).get({source:'server'}));
+    var rows=[];
+    for(var i=0;i<snap.docs.length;i++){
+      var doc=snap.docs[i],d=doc.data(),entry=cleanClozeEntry(d);
+      if(!d||d.version!==2||typeof d.key!=='string'||!entry)throw Error('개별 AI 문제 문서의 형식이 달라요. 원본을 그대로 두었어요.');
+      var expected=await clozeQuestionRef(d.key,collection);
+      if(expected.id!==doc.id)throw Error('개별 AI 문제 문서 ID가 일치하지 않아요.');
+      rows.push({id:doc.id,key:d.key,entry:entry,raw:d});
+    }
+    return rows;
+  }
+  async function loadBankAndOld(collection){
+    var bank=await clozeReadWithTimeout(collection.doc('aiClozeBank').get({source:'server'}));
+    var raw=clozeBankFromSnap(bank),rows=await oldQuestionRows(collection);
+    return {raw:raw,rows:rows,exists:bank.exists};
+  }
+  async function mergeOldClozeBank(cleanup,exportOnly){
+    if(!fsUid||clozeBankBusy||clozeCloudSaving||state.clozeRequest||clozeLookup){alert('AI 문제 저장이나 복습이 끝나고 다시 시도해 주세요.');return false;}
+    clozeCacheForUser();
+    if(!exportOnly&&!confirm(cleanup?'검증된 개별 AI 문제 문서만 정리할까요?\n\n현재 문제 모음에 정답·해설·생성일이 동일한 문서만 삭제합니다. 다르거나 변경된 문서는 그대로 남깁니다. 다른 기기의 구버전 학습장을 먼저 닫아 주세요.':'기존 AI 문제를 aiClozeBank 문서 한 곳으로 합칠까요?\n\n원본 개별 문서는 자동 삭제하지 않아요. 문제가 1MiB에 들어가지 않으면 합치기를 중단합니다. 다른 기기의 구버전 학습장을 먼저 닫아 주세요.'))return false;
+    var owner=fsUid,epoch=clozeCloudEpoch,ticket=++clozeBankOpTicket,coll=catCollection(owner),ref=coll.doc('aiClozeBank');
+    function guard(){if(owner!==fsUid||epoch!==clozeCloudEpoch||ticket!==clozeBankOpTicket)throw Error('계정이 변경됐어요.');}
+    function notice(message){guard();clozeBankNotice=message;if(state.settingsOpen)renderSettings();}
+    clozeBankBusy=true;clozeBankNotice='기존 AI 문제 확인 중…';if(state.settingsOpen)renderSettings();
+    try{
+      var snapshot=await loadBankAndOld(coll);guard();
+      if(exportOnly){
+        var blob=new Blob([JSON.stringify({app:'jp-study-note-ai-cloze',version:1,exportedAt:new Date().toISOString(),bank:snapshot.raw,individual:snapshot.rows.map(function(r){return {id:r.id,data:r.raw};}),pending:clozePending},null,2)],{type:'application/json'});
+        var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='AI문제_백업_'+todayStr()+'.json';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},1000);
+        notice('AI 문제 백업 다운로드 · 개별 문서 '+snapshot.rows.length+'개 포함');return true;
+      }
+      if(cleanup){
+        // A read-only comparison is followed by small transactions. Each deletion is conditioned
+        // on the current bank and current old doc, so a newer/different question is never removed.
+        var removed=0;
+        for(var offset=0;offset<snapshot.rows.length;offset+=30){
+          guard();var batch=snapshot.rows.slice(offset,offset+30);
+          var n=await firestore.runTransaction(async function(tx){
+            guard();var b=await tx.get(ref);
+            if(!b.exists)throw Error('AI 문제 모음이 없어요. 먼저 합쳐 주세요.');
+            var bank=clozeBankFromSnap(b),reads=[];
+            if(!bank.consolidatedAt)throw Error('먼저 기존 개별 문제를 합쳐 주세요.');
+            for(var j=0;j<batch.length;j++)reads.push(await tx.get(coll.doc(batch[j].id)));
+            guard();var matching=[];
+            reads.forEach(function(d,j){
+              if(!d.exists)return;
+              var old=d.data();
+              if(old&&old.key===batch[j].key&&old.version===2){
+                var exact=Object.assign({},old);delete exact.version;delete exact.key;
+                var active=bank.entries[old.key];
+                if(bankEntryEqual(active,old)&&kanjiCanonical(active)===kanjiCanonical(exact))matching.push(coll.doc(batch[j].id));
+              }
+            });
+            matching.forEach(function(doc){tx.delete(doc);});return matching.length;
+          });
+          removed+=n;notice('검증 일치 · 개별 문서 '+removed+'개 정리 중…');
+        }
+        notice('정리 완료 · '+removed+'개 삭제, '+(snapshot.rows.length-removed)+'개 보존(중복 불일치 또는 변경).');return true;
+      }
+      var merged={};
+      snapshot.rows.forEach(function(row){setBankEntry(merged,row.key,newestClozeEntry(merged[row.key],row.entry));});
+      notice('개별 문제 '+snapshot.rows.length+'개를 저장 전 검증하는 중…');
+      var result=await firestore.runTransaction(async function(tx){
+        guard();var b=await tx.get(ref),next=mergedBank(clozeBankFromSnap(b),merged,true,owner);
+        guard();tx.set(ref,next);return next;
+      });guard();
+      // Read back the committed document; verify every migrated key has an equal/newer canonical record.
+      var verified=clozeBankFromSnap(await clozeReadWithTimeout(ref.get({source:'server'})));guard();
+      if(Object.keys(merged).some(function(k){var e=cleanClozeEntry(verified.entries[k]);return !e||(e.at<merged[k].at)||(e.at===merged[k].at&&!bankEntryEqual(e,merged[k]));}))throw Error('저장 확인 결과가 일치하지 않아요. 원본은 삭제하지 않았어요.');
+      clozeLegacyPromise=Promise.resolve(verified);clozeChecked={};clozeLookupErrors={};
+      notice('합치기 완료 · 문제 '+Object.keys(verified.entries).length.toLocaleString('ko-KR')+'개 · '+meterSizeText(fsDocumentSize(clozeBankPath(owner),verified))+' · 개별 원본은 모두 보존했어요. 필요하면 아래 정리 버튼을 사용하세요.');
+      return true;
+    }catch(e){if(owner===fsUid&&ticket===clozeBankOpTicket){clozeBankNotice='작업 중단 · '+(e&&e.message||'연결 오류')+' 기존 문제는 임의로 삭제하지 않았어요.';}return false;}
+    finally{if(owner===fsUid&&ticket===clozeBankOpTicket){clozeBankBusy=false;if(state.settingsOpen)renderSettings();}}
+  }
+  function renderAiBankSettings(){
+    return '<div class="settings-section"><h3>AI 문제 모음</h3><p class="settings-help">새 AI 빈칸 문제는 aiClozeBank 문서 하나에 저장해요. 문서 크기 제한 1MiB를 넘길 경우 기존 문제는 유지하고 저장 오류를 표시해요.</p>'+
+      '<div class="direction-row"><button type="button" id="ai-bank-merge"'+(clozeBankBusy?' disabled':'')+'>기존 개별 문제 합치기</button><button type="button" id="ai-bank-backup"'+(clozeBankBusy?' disabled':'')+'>AI 문제 백업</button><button type="button" id="ai-bank-clean"'+(clozeBankBusy?' disabled':'')+'>검증된 개별 문서 정리</button></div>'+
+      (clozeBankNotice?'<p class="record-help" role="status" aria-live="polite">'+esc(clozeBankNotice)+'</p>':'')+
+      '<p class="settings-help">먼저 AI 문제를 JSON으로 백업할 수 있어요(복구용 원본 자료). 합친 뒤 정리하면 내용이 완전히 일치한 개별 문서만 삭제돼요. 다른 내용은 그대로 보존합니다.</p></div>';
+  }
+
   function clozeLegacyBank(collection){
     if(!clozeLegacyPromise){
-      // No writes or deletions to this legacy document, even when it is large.
-      var promise=clozeReadWithTimeout(collection.doc('aiClozeBank').get({source:'server'})).then(function(snap){
-        if(!snap.exists)return {};
-        var d=snap.data();
-        if(!d||d.version!==1||!d.entries||typeof d.entries!=='object')return {};
-        return d.entries;
-      });
+      var promise=clozeReadWithTimeout(collection.doc('aiClozeBank').get({source:'server'})).then(clozeBankFromSnap);
       clozeLegacyPromise=promise;
-      // A failed fetch must be retryable.
       promise.catch(function(){if(clozeLegacyPromise===promise)clozeLegacyPromise=null;});
     }
     return clozeLegacyPromise;
   }
   function lookupClozeEntry(key,collection){
-    return Promise.resolve().then(function(){return clozeQuestionRef(key,collection);}).then(function(ref){
-      return clozeReadWithTimeout(ref.get({source:'server'}));
-    }).then(function(snap){
-      if(snap.exists){
-        var d=snap.data();
-        if(d&&d.version===2&&d.key===key){
-          var e=cleanClozeEntry(d);
-          if(e)return {entry:e,legacy:false};
-        }
-        throw new Error('저장된 AI 문제 형식이 올바르지 않아요.');
-      }
-      // Only consult the old bank if the item's new document does not exist.
-      return clozeLegacyBank(collection).then(function(legacy){
-        return {entry:cleanClozeEntry(legacy[key]),legacy:true};
+    return clozeLegacyBank(collection).then(function(bank){
+      var stored=cleanClozeEntry(bank.entries[key]);
+      if(bank.consolidatedAt)return {entry:stored,legacy:false};
+      // Before explicit migration, consult the previous per-question layout and choose the newer copy.
+      return clozeQuestionRef(key,collection).then(function(ref){
+        return clozeReadWithTimeout(ref.get({source:'server'}));
+      }).then(function(snap){
+        if(!snap.exists)return {entry:stored,legacy:false};
+        var d=snap.data(),entry=d&&d.version===2&&d.key===key?cleanClozeEntry(d):null;
+        if(!entry)throw Error('저장된 AI 문제 형식이 올바르지 않아요.');
+        return {entry:newestClozeEntry(stored,entry),legacy:true};
       });
     });
   }
@@ -2393,8 +2913,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
           chosen=local;clozePending[key]=local;
         }
         if(chosen){clozeCache[key]=chosen;rememberClozeLocal(key,chosen);}else delete clozeCache[key];
-        // Existing legacy questions are reused without migration or extra writes.
-        // The old bank remains read-only.
+        // Existing individual questions are reused until the user explicitly merges them.
         clozeChecked[key]=sig;delete clozeLookupErrors[key];
       });
       if(!list.some(function(r){return !!r.error;})&&!clozeCloudSaving)clozeCloudError='';
@@ -2405,38 +2924,40 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     });
   }
   function flushClozeCloud(){
-    if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving)return;
+    if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving||clozeBankBusy)return;
     ensureClozeCloud();
     if(!clozeCloudRef||clozeCloudSaving)return;
     var owner=fsUid,epoch=clozeCloudEpoch,collection=clozeCloudRef,batch={};
-    // Batch size is only a per-request safety bound, not a question retention limit.
     Object.keys(clozePending).slice(0,100).forEach(function(k){batch[k]=clozePending[k];});
+    var ref=collection.doc('aiClozeBank');
     clozeCloudSaving=true;clozeCloudError='';updateClozeSyncStatus();
-    Promise.all(Object.keys(batch).map(function(key){
-      return clozeQuestionRef(key,collection).then(function(ref){return {key:key,ref:ref,entry:cleanClozeEntry(batch[key])};});
-    })).then(function(jobs){
-      if(owner!==fsUid||epoch!==clozeCloudEpoch)throw new Error('account-changed');
-      var writer=firestore.batch();
-      jobs.forEach(function(job){
-        if(!job.entry)throw new Error('Invalid pending question');
-        // Independent document per item: writes never replace another item's problem.
-        writer.set(job.ref,Object.assign({version:2,key:job.key},job.entry));
-      });
-      return writer.commit();
-    }).then(function(){
+    var incoming={};
+    Object.keys(batch).forEach(function(key){Object.defineProperty(incoming,key,{value:batch[key],enumerable:true});});
+    firestore.runTransaction(async function(tx){
+      if(owner!==fsUid||epoch!==clozeCloudEpoch)throw Error('account-changed');
+      var snap=await tx.get(ref),next=mergedBank(clozeBankFromSnap(snap),incoming,false,owner);
+      if(owner!==fsUid||epoch!==clozeCloudEpoch)throw Error('account-changed');
+      tx.set(ref,next);return next;
+    }).then(function(next){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
-      Object.keys(batch).forEach(function(k){if(clozePending[k]===batch[k])delete clozePending[k];});
+      clozeLegacyPromise=Promise.resolve(next);
+      Object.keys(batch).forEach(function(k){
+        if(clozePending[k]===batch[k]){
+          delete clozePending[k];
+          if(next.entries[k]){clozeCache[k]=next.entries[k];rememberClozeLocal(k,next.entries[k]);}
+        }
+      });
       persistClozeLocal();clozeCloudSaving=false;clozeCloudError='';updateClozeSyncStatus();
       if(Object.keys(clozePending).length)flushClozeCloud();
     }).catch(function(err){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
       clozeCloudSaving=false;
-      clozeCloudError=err&&err.code==='permission-denied'?'Firestore 보안 규칙에서 새 AI 문제 문서 쓰기를 확인해 주세요.':'AI 문제를 Firestore에 저장하지 못했어요.';
+      clozeCloudError=err&&err.code==='bank-size-limit'?err.message+' 미저장 문제는 아직 동기화되지 않았어요. 설정에서 AI 문제를 백업해 주세요.':err&&err.code==='permission-denied'?'Firestore AI 문제 모음 쓰기 권한을 확인해 주세요.':'AI 문제를 Firestore 문제 모음에 저장하지 못했어요.';
       persistClozeLocal();updateClozeSyncStatus();
     });
   }
   function retryClozeCloud(){
-    if(clozeCloudSaving||clozeLookup)return;
+    if(clozeCloudSaving||clozeLookup||clozeBankBusy)return;
     clozeCloudError='';resetClozeLookups();clozeLegacyPromise=null;ensureClozeCloud();
     if(Object.keys(clozePending).length)flushClozeCloud();
     updateClozeSyncStatus();
@@ -2612,7 +3133,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if(cached)installClozeQuestion(cur,cached);
     }
     if(!cur.quiz){
-      // Only the current and next few items are fetched. Never load the whole question collection.
+      // The single bank is fetched once per review session; prior individual questions are compatible.
       var waitingCloud=!!fsUid&&!cur.quizForce&&!clozeWasChecked(cur)&&!lookupError&&!cur.quizError;
       if(waitingCloud)lookupClozeWindow(cur);
       var busy=!!state.clozeRequest||waitingCloud;
@@ -2912,6 +3433,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
 
   function resetAllLevels(){
+    if(Object.keys(CATS).some(function(c){return !loadedCategories[c];})){alert('모든 기록을 불러온 뒤 진행해 주세요.');return;}
     var total = totalAll();
     if (!total) return;
     if (!confirm('단어/한자/문법/표현 전체 '+total+'개 항목의 레벨을 초기화할까요?\n내용은 그대로 남고, 레벨(Lv.1)과 다음 복습일(오늘)만 리셋돼요.')) return;
@@ -3578,6 +4100,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     openModal('settings-overlay', 'settings-close');
   }
   function closeSettings(){
+    if((kanjiStore&&kanjiStore.migrating)||clozeBankBusy)return;
     state.settingsOpen = false;
     closeModal('settings-overlay');
   }
@@ -3590,15 +4113,26 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<div class="settings-help">나만의 문장 검토에 쓰는 Gemini API 키와 모델이에요.</div></div>' +
       '<div class="settings-section"><h3>데이터 백업</h3>' + renderBackupRow() +
         '<div class="settings-help">내보내기로 받은 JSON 파일을 불러오기로 다시 가져올 수 있어요. (AI 키는 백업에 포함되지 않아요)</div></div>' +
+      renderKanjiStorageSettings() + renderAiBankSettings() + renderStorageMeter() +
       '<div class="settings-section"><h3>기타</h3><div class="direction-row" style="margin-top:0;">' +
         '<button type="button" id="logout-btn">로그아웃</button></div></div>';
     renderThemeRow();
     bindSettings(body);
+    if((kanjiStore&&kanjiStore.migrating)||clozeBankBusy)body.querySelectorAll('button,input,select').forEach(function(el){el.disabled=true;});
   }
   function bindSettings(root){
     function $(id){ return root.querySelector('#' + id); }
     var logoutBtn = $('logout-btn');
-    if (logoutBtn) logoutBtn.addEventListener('click', function(){ closeSettings(); auth.signOut(); });
+    if (logoutBtn) logoutBtn.addEventListener('click', function(){
+      if(clozeBankBusy||clozeCloudSaving||(kanjiStore&&(kanjiStore.migrating||kanjiStore.pending.size||pendingSaves))){alert('변경 사항 저장이 끝난 뒤 로그아웃해 주세요.');return;}
+      closeSettings(); auth.signOut();
+    });
+    [['ai-bank-merge',false,false],['ai-bank-backup',false,true],['ai-bank-clean',true,false]].forEach(function(op){var el=$(op[0]);if(el)el.addEventListener('click',function(){mergeOldClozeBank(op[1],op[2]);});});
+    var measureBtn=$('storage-measure');if(measureBtn)measureBtn.addEventListener('click',measureStorage);
+    var migrateBtn=$('kanji-migrate');if(migrateBtn)migrateBtn.addEventListener('click',startKanjiMigration);
+    var checkOld=$('kanji-check-old');if(checkOld)checkOld.addEventListener('click',function(){checkKanjiLegacy(false);});
+    var exportOld=$('kanji-export-old');if(exportOld)exportOld.addEventListener('click',function(){checkKanjiLegacy(true);});
+    var retryKanji=$('kanji-retry-save');if(retryKanji)retryKanji.addEventListener('click',function(){if(kanjiStore)flushKanjiPending(kanjiStore);});
 
     var aiKeyBtn = $('ai-key-btn');
     if (aiKeyBtn) aiKeyBtn.addEventListener('click', function(){
