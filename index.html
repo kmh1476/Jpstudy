@@ -318,17 +318,14 @@
   .ai-note { margin-top: 8px; font-size: 13px; color: var(--muted); }
   .ai-err { color: var(--hanko); }
   .ai-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .record-options, .record-question, .ai-history { border: 1px solid var(--line-strong); border-radius: 3px; padding: 9px 11px; background: var(--paper); font-size: 13px; line-height: 1.6; }
-  .record-options > summary, .record-question > summary, .ai-history > summary { cursor: pointer; font-weight: 700; }
-  .record-options[open] > summary, .record-question[open] > summary, .ai-history[open] > summary { margin-bottom: 10px; }
-  .record-options label, .record-question label { margin-top: 8px; }
-  .record-options > .record-question { margin-top: 12px; }
+  .ai-history { border: 1px solid var(--line-strong); border-radius: 3px; padding: 9px 11px; background: var(--paper); font-size: 13px; line-height: 1.6; }
+  .ai-history > summary { cursor: pointer; font-weight: 700; }
+  .ai-history[open] > summary { margin-bottom: 10px; }
   form.entry summary:focus-visible { outline: 2px solid var(--jade); outline-offset: 3px; }
   form.entry .record-check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
   form.entry .record-check input { width: auto; margin: 0; accent-color: var(--jade); }
   .record-help { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 5px 0 0; }
   .record-reference { color: var(--indigo); background: var(--paper); border: 1px solid var(--line-strong); border-radius: 3px; padding: 8px 10px; margin: 8px 0 14px; font-size: 13px; }
-  .record-source { white-space: pre-wrap; overflow-wrap: anywhere; }
   .ai-history-slot { margin-top: 4px; }
   .ai-history-entry { border-top: 1px dashed var(--line-strong); padding: 10px 0; }
   .ai-history-entry > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
@@ -707,8 +704,8 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   .expr-set .uw-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) 34px; gap: 8px; }
   .word-mini-list > .word-mini-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) 34px; gap: 8px; }
   .expr-set .ew-label { font-size: 12px; }
-  .record-options, .record-question, .ai-history { border-color: var(--line); background: transparent; border-radius: 6px; padding: 10px 12px; }
-  .record-options > summary, .record-question > summary, .ai-history > summary { min-height: 24px; color: var(--muted); font-weight: 500; }
+  .ai-history { border-color: var(--line); background: transparent; border-radius: 6px; padding: 10px 12px; }
+  .ai-history > summary { min-height: 24px; color: var(--muted); font-weight: 500; }
   .ai-history-slot:empty { display: none; }
   .ai-check { margin-top: 0; }
   .ai-check button.secondary { min-height: 34px; padding: 5px 10px; font-size: 12px; background: transparent; border-color: var(--line); }
@@ -811,6 +808,35 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
   }
 
+
+  /* Learning tools */
+  .review-actions button.uncertain { background: #a16b23; color: #fff; border: none; }
+  .review-actions button.forgot, .review-actions button.uncertain, .review-actions button.remembered { flex: 1 1 0; min-width: 0; white-space: normal; padding: 10px 6px; }
+  .flashcard .front { overflow-wrap: anywhere; white-space: pre-wrap; }
+  .flashcard.cloze-card .front { font-size: clamp(20px, 4vw, 30px); line-height: 1.8; }
+  .compare-section { margin-top: 12px; border: 1px solid var(--line); border-radius: 5px; padding: 9px 11px; }
+  .compare-section > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink); }
+  .compare-body { display: grid; gap: 12px; padding-top: 10px; }
+  .compare-pair { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .compare-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+  .compare-table th, .compare-table td { padding: 8px 10px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; border-bottom: 1px solid var(--line); }
+  .compare-table td + td, .compare-table thead th + th { border-left: 1px solid var(--line); }
+  .compare-table thead th { background: var(--paper2); font-family: 'Noto Serif JP', serif; font-size: 17px; }
+  .compare-table th.compare-field { background: var(--paper); color: var(--muted); font-weight: 700; font-size: 11px; padding: 4px 10px; }
+  .compare-actions { display: flex; justify-content: flex-end; padding: 4px 8px; }
+  .compare-picker label { display: block; font-size: 12px; color: var(--muted); }
+  .compare-picker input { display: block; width: 100%; margin-top: 6px; }
+  .compare-results { display: grid; gap: 3px; margin-top: 4px; max-height: 240px; overflow-y: auto; }
+  .compare-result { width: 100%; display: flex; align-items: center; justify-content: space-between; text-align: left; gap: 10px; border: 1px solid var(--line); background: var(--paper-card); color: var(--ink); padding: 8px; border-radius: 3px; cursor: pointer; font: inherit; }
+  .compare-result span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .compare-result span:last-child { flex-shrink: 0; color: var(--jade); font-size: 12px; }
+  .compare-result small { display: block; color: var(--muted); }
+  .ai-diff-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 10px; }
+  .ai-diff-line { margin: 4px 0 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 4px; font-family: 'Noto Serif JP', 'Noto Sans KR', serif; font-size: 16px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper-card); }
+  .ai-diff-remove { color: #a42b37; background: #ffe3e5; text-decoration: line-through; padding: 0 1px; border-radius: 2px; }
+  .ai-diff-add { color: #176744; background: #dff5e6; text-decoration: underline; text-decoration-thickness: 2px; padding: 0 1px; border-radius: 2px; }
+  :root[data-theme="dark"] .ai-diff-remove { color: #ffd4d8; background: #6a323b; }
+  :root[data-theme="dark"] .ai-diff-add { color: #c6f5d8; background: #28533a; }
 </style>
 </head>
 <body>
@@ -1100,7 +1126,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
 
   function emptyData(){ return { vocab: [], kanji: [], grammar: [], expr: [] }; }
   var data = emptyData();
-  function isReviewEnabled(it){ return !!it && it.studyStatus !== 'reference'; }
+  function isReviewEnabled(it){ return !!it; }
 
   // ---------- Firestore layer ----------
   // Layout: users/{uid}/categories/{vocab|kanji|grammar|expr}  ->  { items: [...] }
@@ -1296,16 +1322,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         state.autoSpeak = !!d.autoSpeak;
         if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
       }
-      if (d.includeEword !== undefined && d.includeEword !== state.includeEword){
-        state.includeEword = !!d.includeEword;
-        renderTabs();
-        if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
-      }
-      if (d.includeKword !== undefined && d.includeKword !== state.includeKword){
-        state.includeKword = !!d.includeKword;
-        renderTabs();
-        if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
-      }
       if (Array.isArray(d.tipBlocks)){
         state.tipBlocks = d.tipBlocks;
         var tov = document.getElementById('tip-overlay');
@@ -1315,7 +1331,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         state.dailyCap = d.dailyCap;
         if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
       }
-      if (['meaning','reading','recall','listening'].indexOf(d.reviewGoal) !== -1 && d.reviewGoal !== state.reviewGoal){
+      if (['meaning','reading','recall','listening','cloze'].indexOf(d.reviewGoal) !== -1 && d.reviewGoal !== state.reviewGoal){
         state.reviewGoal = d.reviewGoal;
         if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
       }
@@ -1460,7 +1476,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     });
   }
 
-  // 표현의 기록만 하기 설정은 그 표현에 속한 단어에도 적용한다.
+  // 표현 속 단어도 별도의 복습 항목으로 포함한다.
   function ewKey(it, w, i){ return it.id + '#' + (w.id || ('i' + i)); }
   function ewordList(){
     var out = [];
@@ -1785,7 +1801,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (fresh.kword) reviewKanjiWord(fresh.key, remembered, fresh.goal, practiceOnly);
     else if (fresh.eword) reviewExprWord(fresh.key, remembered, fresh.goal, practiceOnly);
     else reviewResult(fresh.cat, fresh.item.id, remembered, fresh.goal, practiceOnly);
-    setMissed(fresh, !remembered);
+    setMissed(fresh, remembered !== true);
   }
   function advanceReview(remembered, expectedSession, expectedIndex){
     if (!state.reviewQueue || state.reviewAdvancing || !state.reviewFlipped) return;
@@ -1803,7 +1819,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   // ---- Versioned backups include learning metadata and per-goal progress. ----
   function backupSettings(){
     return { theme:state.theme, streak:state.streak, dailyCap:state.dailyCap,
-      includeKword:!!state.includeKword, includeEword:!!state.includeEword,
       autoSpeak:!!state.autoSpeak, reviewGoal:state.reviewGoal || 'meaning',
       aiModel:state.aiModel, tipBlocks:Array.isArray(state.tipBlocks) ? state.tipBlocks : null };
   }
@@ -1827,8 +1842,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var out = {};
     if (THEMES.some(function(t){ return t.key === value.theme; })) out.theme = value.theme;
     if (value.dailyCap === 'all' || [20,30,50].indexOf(value.dailyCap) !== -1) out.dailyCap = value.dailyCap;
-    ['includeKword','includeEword','autoSpeak'].forEach(function(k){ if (typeof value[k] === 'boolean') out[k] = value[k]; });
-    if (['meaning','reading','recall','listening'].indexOf(value.reviewGoal) !== -1) out.reviewGoal = value.reviewGoal;
+    ['autoSpeak'].forEach(function(k){ if (typeof value[k] === 'boolean') out[k] = value[k]; });
+    if (['meaning','reading','recall','listening','cloze'].indexOf(value.reviewGoal) !== -1) out.reviewGoal = value.reviewGoal;
     if (typeof value.aiModel === 'string' && value.aiModel.trim()) out.aiModel = value.aiModel.trim();
     if (value.streak && typeof value.streak.count === 'number' && Number.isFinite(value.streak.count) && value.streak.count >= 0){
       out.streak = { count:Math.floor(value.streak.count), lastDate:/^\d{4}-\d{2}-\d{2}$/.test(value.streak.lastDate || '') ? value.streak.lastDate : null };
@@ -1950,8 +1965,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     page: { vocab:1, kanji:1, grammar:1, expr:1 },
     streak: { count: 0, lastDate: null },
     dailyCap: 30,
-    includeKword: false,
-    includeEword: false,
     autoSpeak: true,
     reviewHistory: [],
     spokenIdx: -1,
@@ -2029,13 +2042,13 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   var TITLE_LABEL = { vocab:'단어', kanji:'한자', grammar:'문형', expr:'표현' };
   var MEANING_LABEL = { vocab:'뜻', kanji:'뜻', grammar:'의미', expr:'의미' };
   var WEAK_THRESHOLD = 2;
-  var REVIEW_GOALS = { meaning:'기본 복습', reading:'읽기', recall:'직접 떠올리기', listening:'듣기' };
-  var REVIEW_TRACK_LABELS = { meaning:'뜻', reading:'읽기', recall:'직접 떠올리기', listening:'듣고 뜻 이해', grammarRule:'접속·형성 규칙' };
+  var REVIEW_GOALS = { meaning:'기본 복습', reading:'읽기', recall:'직접 떠올리기', listening:'듣기', cloze:'빈칸 복습' };
+  var REVIEW_TRACK_LABELS = { meaning:'뜻', reading:'읽기', recall:'직접 떠올리기', listening:'듣고 뜻 이해', grammarRule:'접속·형성 규칙', cloze:'문맥 빈칸' };
 
   function reviewText(value){ return String(value == null ? '' : value).trim(); }
   function reviewClone(value){ return JSON.parse(JSON.stringify(value)); }
   function reviewAllowed(it){
-    return !!it && (typeof isReviewEnabled === 'function' ? isReviewEnabled(it) : it.studyStatus !== 'reference');
+    return !!it;
   }
   function selectedReviewGoal(){ return REVIEW_GOALS[state.reviewGoal] ? state.reviewGoal : 'meaning'; }
   function reviewBaseGoal(cat, it){ return cat === 'grammar' && reviewText(it.conjugation) ? 'grammarRule' : 'meaning'; }
@@ -2071,7 +2084,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function gradeReviewTrack(it, goal, cat, remembered, practiceOnly){
     var t = reviewTrack(it, goal, cat), today = todayStr();
-    if (!remembered){
+    if (remembered === 'uncertain'){
+      var tomorrow = addDays(today, 1);
+      t.next = practiceOnly && t.next < tomorrow ? t.next : tomorrow;
+      t.correctStreak = 0;
+      t.lastFailureDate = today; // Prevent a same-day retry from advancing the stage.
+    } else if (!remembered){
       t.box = 0;
       t.next = addDays(today, INTERVALS[0]);
       t.wrongCount++;
@@ -2088,7 +2106,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     }
     t.lastReviewedDate = today;
     t.lastReviewedAt = new Date().toISOString();
-    t.lastOutcome = remembered ? 'remembered' : 'forgot';
+    t.lastOutcome = remembered === 'uncertain' ? 'uncertain' : (remembered ? 'remembered' : 'forgot');
     t.attempts++;
     if (!it.reviewTracks || typeof it.reviewTracks !== 'object' || Array.isArray(it.reviewTracks)) it.reviewTracks = {};
     it.reviewTracks[goal] = t;
@@ -2105,20 +2123,43 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var text = reviewText(it.reading) || reviewText(it[TITLE_KEY[cat]]);
     return reviewHasJapanese(text) ? jpOnly(text) : '';
   }
+  function clozeExample(cat, it){
+    if (cat !== 'vocab' && cat !== 'grammar' && cat !== 'expr') return null;
+    var target = reviewText(it[TITLE_KEY[cat]]);
+    // Strip only notation at the ends of grammar patterns, not internal alternatives or conjugations.
+    if (cat === 'grammar') target = target.replace(/^[〜～~\s]+|[〜～~\s]+$/g,'');
+    if (!target || !reviewHasJapanese(target) || /[\r\n〜～~／/・()（）\[\]【】|→]/.test(target)) return null;
+    // One-character kana patterns are too ambiguous for automatic masking.
+    if (/^[\u3040-\u30ff]$/.test(target)) return null;
+    var lines = reviewText(it.example).split(/\r?\n/);
+    for (var i=0; i<lines.length; i++){
+      var line = lines[i].trim();
+      // Only use Japanese-only lines; translations and inline annotations can leak answers.
+      if (!line || /[\uac00-\ud7af\u1100-\u11ff]/.test(line) || !reviewHasJapanese(line)) continue;
+      if (line.indexOf(target) < 0) continue;
+      var masked = line.split(target).join('（　　）');
+      var context = line.split(target).join('');
+      if (!reviewHasJapanese(context) || context.replace(/[^\u3040-\u30ff\u3400-\u9fff々]/g,'').length < 2) continue;
+      return {front:masked, answer:target, sentence:line};
+    }
+    return null;
+  }
   function reviewCardFor(cat, it, selected){
     if (!reviewAllowed(it)) return null;
     var term = reviewText(it[TITLE_KEY[cat]]), meaning = reviewText(it.meaning);
     var reading = reviewText(it.reading), rule = reviewText(it.conjugation);
-    var custom = reviewText(it.reviewQuestion) && reviewText(it.reviewAnswer);
     if (!term) return null;
     selected = selected || selectedReviewGoal();
     var goal = selected, question = '', front = term, rows = [], criteria = '', answerTitle = '정답';
-    if (selected === 'recall' && custom){
-      question = '질문에 직접 답해 보세요.';
-      front = reviewText(it.reviewQuestion);
-      rows = [['저장한 정답', reviewText(it.reviewAnswer)]];
-      criteria = reviewText(it.reviewCriteria) || '질문에서 요구한 내용이 저장한 정답과 맞으면 성공이에요. 같은 뜻의 표현도 인정해요.';
-      answerTitle = '정답 확인';
+    if (selected === 'cloze'){
+      var blank = clozeExample(cat, it);
+      if (!blank) return null;
+      question = '문맥에 맞는 일본어를 빈칸에 넣어 보세요.';
+      front = blank.front;
+      rows = [['빈칸 정답', blank.answer], ['원래 예문', blank.sentence]];
+      if (meaning) rows.push(['뜻·의미', meaning]);
+      criteria = '등록된 예문에 쓰인 표현을 기준으로 확인해요. 다른 자연스러운 답도 직접 판단하세요.';
+      answerTitle = '기록된 예문 정답';
     } else if (cat === 'grammar' && (selected === 'meaning' || selected === 'recall')){
       if (rule){
         goal = 'grammarRule';
@@ -2161,10 +2202,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       criteria = '소리로 들은 말의 핵심 뜻을 설명했으면 성공이에요.';
     } else return null;
     var speakText = reviewSpeech(it, cat);
-    if (selected === 'recall' && custom){
-      var customAnswer = reviewText(it.reviewAnswer);
-      if (customAnswer !== term) speakText = reviewHasJapanese(customAnswer) && !/[\uac00-\ud7af]/.test(customAnswer) ? jpOnly(customAnswer) : '';
-    }
+    if (selected === 'cloze') speakText = blank.sentence;
     return { cat:cat, item:it, goal:goal, selectedGoal:selected, question:question, front:front,
       answerRows:rows, answerTitle:answerTitle, criteria:criteria, speakText:speakText };
   }
@@ -2216,8 +2254,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         q.push(c);
       });
     });
-    var includeKw = (!onlyCat || onlyCat === 'listen') ? state.includeKword : onlyCat === 'kword';
-    var includeEw = (!onlyCat || onlyCat === 'listen') ? state.includeEword : (onlyCat === 'expr' || topicCat === 'expr');
+    var includeKw = (!onlyCat || onlyCat === 'listen' || onlyCat === 'kanji') ? true : onlyCat === 'kword';
+    var includeEw = (!onlyCat || onlyCat === 'listen' || onlyCat === 'expr' || topicCat === 'expr');
     if (includeKw) kwordList(goal).forEach(function(e){
       var c = reviewCardFor('vocab', kwordToItem(e), goal);
       if (reviewCardMatches(c, mode)) q.push(Object.assign(c, { kword:true, key:e.key }));
@@ -2335,8 +2373,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var goalHelp = {
       meaning:'단어·한자·표현의 뜻과 문법의 접속·형성 규칙을 확인해요.',
       reading:'한자가 포함된 단어의 일본어 읽기를 말해 보세요.',
-      recall:'일본어 표현·문법 규칙·직접 만든 문제에 답해 보세요.',
-      listening:'소리를 듣고 단어·표현의 뜻을 떠올리세요.'
+      recall:'일본어 표현과 문법 규칙을 직접 떠올려 보세요.',
+      listening:'소리를 듣고 단어·표현의 뜻을 떠올리세요.',
+      cloze:'저장한 예문에서 실제 항목이 포함된 문장을 골라 빈칸 문제를 만들어요.'
     };
     return '<div class="review-goal-box review-goal-compact"><div class="direction-row" role="group" aria-label="복습 목표"><span class="direction-label">복습 목표</span>' +
       Object.keys(REVIEW_GOALS).map(function(goal){
@@ -2363,25 +2402,11 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<button type="button" class="secondary" id="import-replace"'+(p.busy?' disabled':'')+'>백업 후 전체 교체</button>' +
         '<button type="button" class="ghost" id="import-cancel"'+(p.busy?' disabled':'')+'>취소</button></div>' +
         '<label style="display:block;font-size:13px;margin-top:12px"><input type="checkbox" id="import-settings"'+(p.restoreSettings?' checked':'')+(p.busy?' disabled':'')+'> 복습 설정·테마·직접 편집한 팁도 복원</label>' +
-        '<p class="settings-help">출처·교정 이력·기록만 설정·목표별 진도는 항목과 함께 복원돼요. API 키는 포함되지 않아요.</p></div>';
+        '<p class="settings-help">교정 이력·비교 연결·목표별 진도는 항목과 함께 복원돼요. API 키는 포함되지 않아요.</p></div>';
     }
     return html;
   }
 
-  function renderEwordToggle(){
-    var n = ewordList().length;
-    if (!n) return '';
-    return '<div class="direction-row"><label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">' +
-      '<input type="checkbox" id="eword-toggle"' + (state.includeEword ? ' checked' : '') + '> 표현 속 단어도 오늘 복습에 포함</label>' +
-      '<span class="direction-label">' + n + '개 중 이번 목표에 맞는 단어 · 표현/주제별 복습에는 함께 나와요.</span></div>';
-  }
-  function renderKwordToggle(){
-    var n = kwordList().length;
-    if (!n) return '';
-    return '<div class="direction-row"><label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">' +
-      '<input type="checkbox" id="kword-toggle"' + (state.includeKword ? ' checked' : '') + '> 한자 예시 단어도 오늘 복습에 포함</label>' +
-      '<span class="direction-label">' + n + '개 중 이번 목표에 맞는 단어</span></div>';
-  }
   function renderCapRow(){
     return '<div class="direction-row"><span class="direction-label">한 번에 복습할 개수:</span>' +
       [20, 30, 50, 'all'].map(function(n){
@@ -2400,13 +2425,13 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       state.reviewMissed = missed;
       var startButton = due ? '<button type="button" class="primary" id="start-due">오늘 복습 시작</button>' : '';
       var buttons = '';
-      if (missed.length) buttons += '<button type="button" class="' + (due ? 'secondary' : 'primary') + '" id="start-retry">오늘 오답 ' + missed.length + '개 다시 풀기</button>';
+      if (missed.length) buttons += '<button type="button" class="' + (due ? 'secondary' : 'primary') + '" id="start-retry">오늘 오답·애매함 ' + missed.length + '개 다시 풀기</button>';
       if (weak) buttons += '<button type="button" class="secondary" id="start-weak">취약 항목 ' + weak + '개 연습</button>';
       var summary = Object.keys(CATS).map(function(cat){
         return '<span class="review-count-item"><span>' + CATS[cat].label + '</span><b class="' + CATS[cat].color + '">' + dueCount(cat) + '</b></span>';
       }).join('');
-      if (state.includeKword && kwordList().length) summary += '<span class="review-count-item"><span>한자 예시 단어</span><b class="cat-kanji">' + kwordDue().length + '</b></span>';
-      if (state.includeEword && ewordList().length) summary += '<span class="review-count-item"><span>표현 속 단어</span><b class="cat-expr">' + ewordDue().length + '</b></span>';
+      if (kwordList().length) summary += '<span class="review-count-item"><span>한자 예시 단어</span><b class="cat-kanji">' + kwordDue().length + '</b></span>';
+      if (ewordList().length) summary += '<span class="review-count-item"><span>표현 속 단어</span><b class="cat-expr">' + ewordDue().length + '</b></span>';
       var catChips = Object.keys(CATS).map(function(cat){
         var n = reviewPool('all', cat).length;
         return n ? '<button type="button" class="cat-review-chip ' + CATS[cat].color + '" data-cat-review="' + cat + '">' + CATS[cat].label + ' <span>' + n + '</span></button>' : '';
@@ -2427,7 +2452,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var pickHtml = (catChips ? '<div class="cat-review-row">' + catChips + '</div>' : '') + topicHtml +
         (all ? '<div class="review-start-row" style="margin-top:14px"><button type="button" class="secondary" id="start-all">전체 항목 연습 (' + all + '개)</button></div>' : '');
       var titleHtml = due ? '오늘 예정 <strong>' + due + '</strong>개' : (all ? '오늘 예정된 복습을 마쳤어요' : '이 목표로 복습할 항목이 없어요');
-      var statusText = due ? (due > cap ? '한 번에 ' + cap + '개씩 진행해요.' : '') : (all ? '' : '뜻·읽기·접속형 또는 직접 만든 문제를 기록하면 복습할 수 있어요.');
+      var statusText = due ? (due > cap ? '한 번에 ' + cap + '개씩 진행해요.' : '') : (all ? '' : (selectedReviewGoal() === 'cloze' ? '학습 항목이 그대로 들어간 일본어 예문을 등록하면 빈칸 복습이 가능해요.' : '이 복습 목표에 맞는 뜻·읽기·접속형 등을 기록해 주세요.'));
       panel.innerHTML = renderDirectionRow() +
         '<div class="review-start-panel"><div class="review-start-copy"><h2 class="review-start-title">' + titleHtml + '</h2>' +
         (statusText ? '<p class="review-status" role="status">' + esc(statusText) + '</p>' : '') + '</div>' +
@@ -2435,7 +2460,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<div class="review-count-summary" aria-label="분류별 오늘 예정 카드">' + summary + '</div>' +
         (buttons ? '<div class="review-start-row review-secondary-actions">' + buttons + '</div>' : '') +
         foldBlock('pick', '골라서 연습', pickHtml) +
-        foldBlock('settings', '복습 설정', renderKwordToggle() + renderEwordToggle() + renderSpeakToggle() + renderCapRow()) +
+        foldBlock('settings', '복습 설정', renderSpeakToggle() + renderCapRow()) +
         foldBlock('stats', '학습 현황', renderStatsPanel());
       panel.querySelectorAll('details[data-fold]').forEach(function(d){ d.addEventListener('toggle', function(){ if (!state.fold) state.fold = {}; state.fold[d.dataset.fold] = d.open; }); });
       panel.querySelectorAll('[data-review-goal]').forEach(function(btn){
@@ -2457,7 +2482,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         if (settingsRef) settingsRef.set({ dailyCap:state.dailyCap }, { merge:true }).catch(function(){ setSyncBadge('error'); });
         renderReview();
       }); });
-      [['speak-toggle','autoSpeak'], ['eword-toggle','includeEword'], ['kword-toggle','includeKword']].forEach(function(pair){
+      [['speak-toggle','autoSpeak']].forEach(function(pair){
         var input = document.getElementById(pair[0]);
         if (input) input.addEventListener('change', function(){
           state[pair[1]] = input.checked;
@@ -2469,7 +2494,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       return;
     }
 
-    // 削除・記録専用への変更後の古いカードを安全に飛ばし、現在の保存内容で質問する。
+    // 삭제되거나 더는 출제할 수 없는 카드는 안전하게 건너뛴다.
     var cur = null;
     while (state.reviewIdx < state.reviewQueue.length){
       cur = refreshReviewCard(state.reviewQueue[state.reviewIdx]);
@@ -2480,9 +2505,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var remaining = totalDue(), left = getMissed().filter(function(c){ return !!refreshReviewCard(c); }).length;
       panel.innerHTML = '<div class="review-done"><h3 class="serif">이번 복습을 마쳤어요</h3><p>' +
         (remaining ? '오늘 예정된 카드가 ' + remaining + '개 남아 있어요.' : '선택한 목표의 오늘 예정된 복습을 마쳤어요.') + '</p>' +
-        (left ? '<p>오늘 다시 확인할 오답이 ' + left + '개 있어요.</p>' : '') + '<div class="review-actions">' +
+        (left ? '<p>오늘 다시 확인할 항목이 ' + left + '개 있어요.</p>' : '') + '<div class="review-actions">' +
         (remaining ? '<button type="button" class="primary" id="continue-due">남은 오늘 복습 이어하기 (' + remaining + '개)</button>' : '') +
-        (left ? '<button type="button" class="' + (remaining ? 'secondary' : 'primary') + '" id="retry-missed">오답 다시 풀기 (' + left + '개)</button>' : '') +
+        (left ? '<button type="button" class="' + (remaining ? 'secondary' : 'primary') + '" id="retry-missed">오답·애매함 다시 풀기 (' + left + '개)</button>' : '') +
         '<button type="button" class="secondary" id="back-summary">돌아가기</button>' +
         (state.reviewHistory.length ? '<button type="button" class="secondary" id="undo-btn">직전 채점 되돌리기 (Z)</button>' : '') + '</div></div>';
       var cont = document.getElementById('continue-due'); if (cont) cont.addEventListener('click', function(){ startReview('due'); });
@@ -2496,8 +2521,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var tag = (cur.kword ? '한자 예시 단어' : (cur.eword ? '표현 속 단어' : CATS[cur.cat].label)) + ' · ' + REVIEW_TRACK_LABELS[cur.goal];
     // 문법의 주제·품사는 문제를 정의하는 정보이므로 답을 보기 전에도 표시한다.
     if (cur.item.topic) tag += ' · ' + cur.item.topic;
-    var html = '<div class="review-progress"><span>' + (state.reviewRetry ? '오답 다시 풀기 · ' : '') + (idx + 1) + ' / ' + state.reviewQueue.length + '</span><button type="button" class="ghost" id="leave-review">돌아가기</button></div>';
-    html += '<div class="flashcard question-card" id="flashcard-el"><div class="cat-tag ' + CATS[cur.cat].color + '">' + esc(tag) + '</div>' +
+    var html = '<div class="review-progress"><span>' + (state.reviewRetry ? '오답·애매함 다시 풀기 · ' : '') + (idx + 1) + ' / ' + state.reviewQueue.length + '</span><button type="button" class="ghost" id="leave-review">돌아가기</button></div>';
+    html += '<div class="flashcard question-card'+(cur.goal === 'cloze'?' cloze-card':'')+'" id="flashcard-el"><div class="cat-tag ' + CATS[cur.cat].color + '">' + esc(tag) + '</div>' +
       '<div class="review-question">' + esc(cur.question) + '</div><div class="front">' + esc(cur.front) + '</div>';
     if (isListen && !state.reviewFlipped) html += '<button type="button" class="secondary" id="speak-btn">🔊 문제 소리 다시 듣기</button>';
     if (state.reviewFlipped){
@@ -2506,9 +2531,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     }
     html += '<div class="review-criteria"><b>성공 기준</b><span>' + esc(cur.criteria) + '</span></div></div>';
     if (state.reviewFlipped){
-      html += '<div class="review-actions"><button type="button" class="forgot" id="forgot-btn">다시 확인 (←)</button><button type="button" class="remembered" id="remember-btn">기준에 맞게 답했어요 (→)</button></div>';
+      html += '<div class="review-actions"><button type="button" class="forgot" id="forgot-btn">모름 (←)</button><button type="button" class="uncertain" id="uncertain-btn">애매함 (↓)</button><button type="button" class="remembered" id="remember-btn">기억함 (→)</button></div>';
       var referenceRows = backRowsFor(cur.cat, cur.item);
-      if (cur.item.source) referenceRows.push(['출처', cur.item.source]);
       if (referenceRows.length) html += '<details class="review-reference"><summary>기록 전체 · 예문 · 참고 자료</summary><div class="item-detail">' + referenceRows.map(renderDetailRow).join('') + '</div></details>';
     } else html += '<div class="review-actions"><button type="button" class="primary" id="flip-btn">답 확인 (Space)</button></div><p class="swipe-hint">먼저 직접 답한 뒤 확인해 보세요.</p>';
     if (state.reviewHistory.length) html += '<div class="review-actions"><button type="button" class="secondary" id="undo-btn">직전 채점 되돌리기 (Z)</button></div>';
@@ -2530,6 +2554,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var undoButton = document.getElementById('undo-btn'); if (undoButton) undoButton.addEventListener('click', undoLastReview);
     var flip = document.getElementById('flip-btn'); if (flip) flip.addEventListener('click', function(){ state.reviewFlipped = true; renderReview(); });
     var forgot = document.getElementById('forgot-btn'); if (forgot) forgot.addEventListener('click', function(){ advanceReview(false, session, idx); });
+    var uncertain = document.getElementById('uncertain-btn'); if (uncertain) uncertain.addEventListener('click', function(){ advanceReview('uncertain', session, idx); });
     var success = document.getElementById('remember-btn'); if (success) success.addEventListener('click', function(){ advanceReview(true, session, idx); });
     var card = document.getElementById('flashcard-el');
     if (!state.reviewFlipped) card.addEventListener('click', function(e){
@@ -2590,7 +2615,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '<'+tag+' id="'+id+'"'+(field.type==='textarea'?'':' type="text"')+valueAttr+'>'+inner+'</'+tag+'>' +
       '</div>';
   }
-  // 출처/복습 설정/AI 이력은 일반 입력, 수정, 표현 세트에서 같은 형태로 사용.
+  // AI 이력은 일반 입력, 수정, 표현 세트에서 같은 형태로 사용.
   // AI 이력은 숨김 입력의 JSON에 전부 보관하므로 폼 초안 복원에도 함께 포함된다.
   function aiHistoryHtml(history){
     history = Array.isArray(history) ? history : [];
@@ -2602,8 +2627,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var date = isNaN(parsedDate.getTime()) ? '날짜 미상' : parsedDate.toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false });
       var title = date + ' · ' + (h.applied ? '교정 제안 적용함' : '검토 제안 보관');
       var values = [['검토한 원문', h.original], ['교정 제안', h.corrected], ['수정 이유·설명', h.explain], ['다른 표현', h.alt]];
+      var diff = aiDiff(h.original, h.corrected || h.original);
       var body = values.filter(function(v){ return v[1] !== undefined && v[1] !== null && String(v[1]); }).map(function(v){
-        return '<dt>'+esc(v[0])+'</dt><dd>'+esc(String(v[1]))+'</dd>';
+        var value = v[0] === '검토한 원문' ? diff.before : (v[0] === '교정 제안' ? diff.after : esc(String(v[1])));
+        return '<dt>'+esc(v[0])+'</dt><dd>'+value+'</dd>';
       }).join('');
       if (h.usesTarget === false) body += '<dt>학습 항목 사용</dt><dd>AI가 학습 항목의 쓰임을 다시 확인하도록 제안했어요.</dd>';
       if (h.model) body += '<dt>검토 모델</dt><dd>'+esc(String(h.model))+'</dd>';
@@ -2615,16 +2642,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function recordMetaHtml(prefix, existing){
     var it = existing || {}, history = Array.isArray(it.aiHistory) ? it.aiHistory : [];
-    return '<details class="full record-options"><summary>추가 설정 (선택)</summary>' +
-      '<label for="'+prefix+'-source">출처 (교재·페이지·URL)</label><textarea rows="2" id="'+prefix+'-source" placeholder="예: 교재 3과 p.42 / 사전 URL">'+esc(it.source || '')+'</textarea>' +
-      '<label class="record-check" for="'+prefix+'-studyStatus"><input type="checkbox" id="'+prefix+'-studyStatus"'+(it.studyStatus === 'reference' ? '' : ' checked')+'>복습에 포함</label>' +
-      '<p class="record-help">끄면 기록만 보관해요. 목록·검색에는 남고 복습에서는 제외돼요.</p>' +
-      '<details class="record-question"><summary>내가 만든 복습 문제</summary>' +
-      '<p class="record-help">직접 떠올리기 복습에 사용할 질문과 정답이에요. 사용할 때는 두 칸을 함께 적어 주세요.</p>' +
-      '<label for="'+prefix+'-reviewQuestion">복습 질문</label><textarea rows="2" id="'+prefix+'-reviewQuestion" placeholder="예: 이 문형 앞에 오는 형태는?">'+esc(it.reviewQuestion || '')+'</textarea>' +
-      '<label for="'+prefix+'-reviewAnswer">정답</label><textarea rows="2" id="'+prefix+'-reviewAnswer">'+esc(it.reviewAnswer || '')+'</textarea>' +
-      '<label for="'+prefix+'-reviewCriteria">맞혔다고 판단할 기준 (선택)</label><textarea rows="2" id="'+prefix+'-reviewCriteria" placeholder="예: 이 문제의 접속 형태를 정확히 말했으면 맞음">'+esc(it.reviewCriteria || '')+'</textarea></details></details>' +
-      '<input type="hidden" id="'+prefix+'-aiHistory" data-ai-history-input="'+prefix+'" value="'+esc(JSON.stringify(history))+'">' +
+    return '<input type="hidden" id="'+prefix+'-aiHistory" data-ai-history-input="'+prefix+'" value="'+esc(JSON.stringify(history))+'">' +
       '<input type="hidden" id="'+prefix+'-aiRequest" data-ai-request-input="'+prefix+'" value="">' +
       '<div class="full ai-history-slot" id="'+prefix+'-ai-history" data-history-prefix="'+prefix+'">'+aiHistoryHtml(history)+'</div>';
   }
@@ -2667,15 +2685,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     });
   }
   function readRecordFields(prefix){
-    var out = {};
-    ['source','reviewQuestion','reviewAnswer','reviewCriteria'].forEach(function(key){
-      var el = document.getElementById(prefix + '-' + key);
-      out[key] = el ? el.value.trim() : '';
-    });
-    var included = document.getElementById(prefix + '-studyStatus');
-    out.studyStatus = !included || included.checked ? 'active' : 'reference';
-    out.aiHistory = readRecordHistory(prefix);
-    return out;
+    return { aiHistory:readRecordHistory(prefix) };
   }
   function bindRecordFields(prefix){
     var history = document.getElementById(prefix + '-aiHistory');
@@ -2683,44 +2693,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       history._recordBound = true;
       history.addEventListener('input', function(){ renderRecordHistory(prefix); });
     }
-    ['reviewQuestion','reviewAnswer','reviewCriteria'].forEach(function(key){
-      var el = document.getElementById(prefix + '-' + key);
-      if (el && !el._recordBound){
-        el._recordBound = true;
-        el.addEventListener('input', function(){
-          ['reviewQuestion','reviewAnswer','reviewCriteria'].forEach(function(k){ var f = document.getElementById(prefix + '-' + k); if (f) f.setCustomValidity(''); });
-        });
-      }
-    });
-    var included = document.getElementById(prefix + '-studyStatus');
-    if (included && !included._recordBound){
-      included._recordBound = true;
-      included.addEventListener('change', function(){
-        ['reviewQuestion','reviewAnswer','reviewCriteria'].forEach(function(key){
-          var field = document.getElementById(prefix + '-' + key);
-          if (field) field.setCustomValidity('');
-        });
-      });
-    }
     refreshRecordBusy(prefix);
   }
   function validateRecordFields(prefix){
     var pending = document.getElementById(prefix + '-aiRequest');
     if (pending && pending.value){ alert('AI 검토가 진행 중이에요. 제안이 도착한 뒤 저장하면 이력도 함께 보관돼요.'); return false; }
-    var q = document.getElementById(prefix + '-reviewQuestion'), a = document.getElementById(prefix + '-reviewAnswer'), c = document.getElementById(prefix + '-reviewCriteria');
-    [q,a,c].forEach(function(field){ if (field) field.setCustomValidity(''); });
-    var included = document.getElementById(prefix + '-studyStatus');
-    if (included && !included.checked) return true;
-    if (!q || !a) return true;
-    var any = q.value.trim() || a.value.trim() || (c && c.value.trim());
-    var bad = any && (!q.value.trim() ? q : (!a.value.trim() ? a : null));
-    if (!bad) return true;
-    var p = bad.parentElement;
-    while (p){ if (p.tagName === 'DETAILS') p.open = true; p = p.parentElement; }
-    bad.setCustomValidity('직접 만드는 복습 문제는 질문과 정답을 함께 적어 주세요.');
-    bad.focus();
-    if (bad.reportValidity) bad.reportValidity();
-    return false;
+    return true;
   }
   var JLPT_LEVELS = ['N1','N2','N3','N4','N5','급수 외'];
   function kanjiLevelHtml(prefix, value){
@@ -2862,15 +2840,49 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       throw err;
     });
   }
+  function aiDiff(before, after){
+    var a = Array.from(String(before || '')), b = Array.from(String(after || ''));
+    var left = [], right = [], i = 0, j = 0;
+    function add(parts, char, changed){
+      var last = parts[parts.length-1];
+      if (last && last.changed === changed) last.text += char;
+      else parts.push({text:char,changed:changed});
+    }
+    if (a.length*b.length <= 400000 && a.length + b.length <= 5000){
+      var dp = Array.from({length:a.length+1},function(){return new Uint16Array(b.length+1);});
+      for(var x=a.length-1;x>=0;x--) for(var y=b.length-1;y>=0;y--)
+        dp[x][y] = a[x]===b[y] ? 1+dp[x+1][y+1] : Math.max(dp[x+1][y],dp[x][y+1]);
+      while(i<a.length || j<b.length){
+        if(i<a.length && j<b.length && a[i]===b[j]){add(left,a[i++],false);add(right,b[j++],false);}
+        else if(i<a.length && (j===b.length || dp[i+1][j]>=dp[i][j+1])) add(left,a[i++],true);
+        else add(right,b[j++],true);
+      }
+    } else {
+      var prefix = 0, suffix = 0;
+      while(prefix<a.length && prefix<b.length && a[prefix]===b[prefix]) prefix++;
+      while(suffix<a.length-prefix && suffix<b.length-prefix && a[a.length-1-suffix]===b[b.length-1-suffix]) suffix++;
+      [left,right].forEach(function(parts,k){
+        var v=k===0?a:b;
+        if(prefix) add(parts,v.slice(0,prefix).join(''),false);
+        if(v.length-prefix-suffix) add(parts,v.slice(prefix,v.length-suffix).join(''),true);
+        if(suffix) add(parts,v.slice(v.length-suffix).join(''),false);
+      });
+    }
+    function html(parts, tag, cls){
+      return parts.map(function(p){return p.changed?'<'+tag+' class="'+cls+'">'+esc(p.text)+'</'+tag+'>':esc(p.text);}).join('');
+    }
+    return {before:html(left,'del','ai-diff-remove'),after:html(right,'ins','ai-diff-add')};
+  }
   function renderAiResult(out, ta, sentence, r, historyId, prefix){
     var corrected = (r.corrected && String(r.corrected).trim()) || sentence;
     var isFix = corrected !== sentence;
     var uncertain = r.verdict === 'uncertain';
+    var diff = aiDiff(sentence, corrected);
     var html = '<div class="ai-card ' + (isFix ? 'fix' : 'ok') + '">' +
       '<div class="ai-verdict">' + (uncertain ? 'AI 검토: 문맥 확인이 필요해요' : (isFix ? '✏️ AI 교정 제안' : 'AI 검토: 수정 제안 없음')) + '</div>' +
-      '<div class="record-help">검토한 원문</div><div class="ai-explain">'+esc(sentence)+'</div>';
-    if (isFix) html += '<div class="record-help">교정 제안</div><div class="ai-corrected">' + esc(corrected) + '</div>';
-    if (r.explain) html += '<div class="ai-explain">' + esc(r.explain) + '</div>';
+      '<div class="ai-diff-label">작성한 원문</div><div class="ai-diff-line">'+diff.before+'</div>';
+    if (isFix) html += '<div class="ai-diff-label">교정 제안</div><div class="ai-diff-line">' + diff.after + '</div>';
+    if (r.explain) html += '<div class="ai-diff-label">수정 이유 · 설명</div><div class="ai-explain">' + esc(r.explain) + '</div>';
     if (r.usesTarget === false) html += '<div class="ai-note ai-err">⚠️ 학습 중인 항목이 문장에서 제대로 쓰이지 않은 것 같아요.</div>';
     if (r.alt && String(r.alt).trim()) html += '<div class="ai-alt">다른 표현: ' + esc(r.alt) + '</div>';
     html += '<div class="ai-note" data-ai-stale>'+ (ta.value !== sentence ? '요청 뒤 문장이 바뀌었어요. 원문과 제안을 비교한 뒤 적용해 주세요.' : '') +'</div>';
@@ -3491,7 +3503,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
 
     if (!state.formOpen) state.formOpen = {};
     if (!state.filterOpen) state.filterOpen = {};
-    if (!state.studyFilter) state.studyFilter = {};
     var controlsHtml = '<div class="list-controls">' +
       '<div class="search-row">' +
         '<input type="search" class="search-input" id="'+cat+'-search" aria-label="'+CATS[cat].label+' 목록에서 검색" placeholder="'+CATS[cat].label+'에서 검색" value="'+esc(state.search[cat]||'')+'">' +
@@ -3499,8 +3510,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         (cat === 'kanji' ? '<button type="button" class="filter-toggle tip-btn" data-open-tip="kanji" title="한일 한자음 대응 팁">💡 팁</button>' : '') +
       '</div>' +
       '<div class="filter-box'+(state.filterOpen[cat] ? '' : ' hidden')+'" id="'+cat+'-filter-box">' +
-        '<label style="font-size:12px">보관 방식 <select class="topic-select" id="'+cat+'-study-filter">' +
-          [['all','전체 기록'],['active','복습에 포함'],['reference','기록만 보관']].map(function(v){ return '<option value="'+v[0]+'"'+((state.studyFilter[cat] || 'all')===v[0]?' selected':'')+'>'+v[1]+'</option>'; }).join('') + '</select></label>' +
         (isTopicCat(cat) ? '<div class="kana-row" id="'+cat+'-topic-row"></div>' : '') +
         (cat === 'kanji' ? '<div class="kana-row" id="kanji-jlpt-row"></div>' : '') +
         '<div class="sort-row" id="'+cat+'-sort-row"></div>' +
@@ -3515,9 +3524,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '<div class="form-wrap'+(formOpen ? '' : ' hidden')+'" id="'+cat+'-form-wrap">' + formHtml + '</div>';
 
     panel.innerHTML = addToggleHtml + controlsHtml;
-    document.getElementById(cat + '-study-filter').addEventListener('change', function(){
-      state.studyFilter[cat] = this.value; state.page[cat] = 1; refreshListOnly(cat);
-    });
     updateFilterBtn(cat);
     document.getElementById(cat + '-add-toggle').addEventListener('click', function(){
       var wrap = document.getElementById(cat + '-form-wrap');
@@ -3601,22 +3607,16 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (isTopicCat(cat) && state.topicFilter[cat] !== null && state.topicFilter[cat] !== undefined) labels.push('주제: ' + (state.topicFilter[cat] || '없음'));
     if (state.kanaFilter[cat]) labels.push('발음: ' + state.kanaFilter[cat]);
     if (cat === 'kanji' && state.jlptFilter) labels.push(state.jlptFilter);
-    var study = state.studyFilter && state.studyFilter[cat];
-    if (study === 'active') labels.push('복습에 포함');
-    if (study === 'reference') labels.push('기록만 보관');
     return labels;
   }
   function clearListFilters(cat){
     var container = document.getElementById(cat + '-list-container');
     if (hasDirtyEntry(container)){ alert('수정 중인 항목을 저장하거나 취소한 뒤 검색 조건을 바꿔 주세요.'); return; }
     state.search[cat] = ''; state.kanaFilter[cat] = null;
-    if (!state.studyFilter) state.studyFilter = {};
-    state.studyFilter[cat] = 'all';
     if (isTopicCat(cat)) state.topicFilter[cat] = null;
     if (cat === 'kanji') state.jlptFilter = null;
     state.page[cat] = 1;
     var input = document.getElementById(cat + '-search'); if (input) input.value = '';
-    var study = document.getElementById(cat + '-study-filter'); if (study) study.value = 'all';
     renderKanaRow(cat); refreshListOnly(cat);
     if (input) input.focus();
   }
@@ -3685,15 +3685,16 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var container = document.getElementById(cat + '-list-container');
     if (!container) return;
     if (hasDirtyEntry(container)) return;
+    var openComparisons = Array.prototype.map.call(container.querySelectorAll('[data-compare-owner][open]'),function(el){return el.getAttribute('data-compare-owner');});
     if (isTopicCat(cat)) renderTopicRow(cat);
     container.innerHTML = renderListMarkup(cat);
+    container.querySelectorAll('[data-compare-owner]').forEach(function(el){ if (openComparisons.indexOf(el.getAttribute('data-compare-owner')) >= 0) el.open = true; });
     bindListEvents(cat);
     if (cat === 'kanji') renderKanjiLevelFilter();
     updateFilterBtn(cat);
   }
 
   function boxDisplay(it, cat){
-    if (!isReviewEnabled(it)) return '<span class="created-chip">📎 기록만</span>';
     var p = typeof reviewListProgress === 'function' ? reviewListProgress(it, cat) : it;
     return '<span class="box-chip">복습 '+((p.box || 0)+1)+'단계</span>';
   }
@@ -3734,7 +3735,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function searchableText(cat, it){
     // 예문 / 나만의 문장은 검색 대상에서 제외 (문장 속 단어까지 다 걸려서 지저분해지는 것 방지)
-    var parts = [it[TITLE_KEY[cat]], it.meaning, it.note, it.topic, it.source, it.reviewQuestion];
+    var parts = [it[TITLE_KEY[cat]], it.meaning, it.note, it.topic];
     if (cat === 'vocab') parts.push(it.reading);
     if (cat === 'kanji') getReadingGroups(it).forEach(function(g){
       parts.push(g.reading);
@@ -3747,9 +3748,6 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function filteredSortedItems(cat){
     var items = data[cat].slice();
-    var studyFilter = state.studyFilter && state.studyFilter[cat];
-    if (studyFilter === 'active') items = items.filter(isReviewEnabled);
-    if (studyFilter === 'reference') items = items.filter(function(it){ return !isReviewEnabled(it); });
     var term = (state.search[cat] || '').trim().toLowerCase();
     if (cat === 'kanji' && state.jlptFilter) items = items.filter(function(it){ return (it.jlptLevel || '미분류') === state.jlptFilter; });
     if (term) items = items.filter(function(it){ return searchableText(cat, it).indexOf(term) !== -1; });
@@ -3887,21 +3885,109 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
 
 
+  // Comparison references are IDs, never copied learning text. A link is visible from either item.
+  function comparisonIds(it){
+    return Array.isArray(it.compareIds) ? it.compareIds.filter(function(id){ return typeof id === 'string'; }) : [];
+  }
+  function comparisonItems(cat, it){
+    var own = comparisonIds(it);
+    return data[cat].filter(function(other){
+      return other.id !== it.id && (own.indexOf(other.id) >= 0 || comparisonIds(other).indexOf(it.id) >= 0);
+    });
+  }
+  function comparisonPairHtml(cat, left, right){
+    var fields = cat === 'grammar' ?
+      [['의미','meaning'],['접속 형태','conjugation'],['예문','example'],['비고','note']] :
+      [['읽기','reading'],['뜻','meaning'],['예문','example'],['비고','note']];
+    var html = '<div class="compare-pair"><table class="compare-table"><thead><tr><th scope="col">'+esc(left[TITLE_KEY[cat]])+'</th><th scope="col">'+esc(right[TITLE_KEY[cat]])+'</th></tr></thead><tbody>';
+    fields.forEach(function(f){
+      if (!reviewText(left[f[1]]) && !reviewText(right[f[1]])) return;
+      html += '<tr><th colspan="2" class="compare-field" scope="colgroup">'+esc(f[0])+'</th></tr><tr><td>'+esc(left[f[1]] || '—')+'</td><td>'+esc(right[f[1]] || '—')+'</td></tr>';
+    });
+    return html+'</tbody></table><div class="compare-actions"><button type="button" class="ghost" data-compare-remove="'+esc(right.id)+'">연결 해제</button></div></div>';
+  }
+  function comparisonHtml(cat, it){
+    if (cat !== 'vocab' && cat !== 'grammar') return '';
+    var linked = comparisonItems(cat, it);
+    return '<details class="compare-section" data-compare-owner="'+esc(it.id)+'"><summary>헷갈리는 '+(cat === 'vocab'?'단어':'문법')+' 비교'+(linked.length?' · '+linked.length+'개':'')+'</summary>'+
+      '<div class="compare-body">'+linked.map(function(other){ return comparisonPairHtml(cat,it,other); }).join('')+
+      '<div class="compare-picker"><label>비교할 항목 검색<input type="search" class="search-input" data-compare-search placeholder="표기, 읽기, 뜻 검색" autocomplete="off"></label>'+
+      '<div class="compare-results" data-compare-results aria-live="polite"></div></div></div></details>';
+  }
+  function bindComparisonEvents(panel, cat){
+    panel.querySelectorAll('[data-compare-owner]').forEach(function(section){
+      if (section._compareBound) return;
+      section._compareBound = true;
+      var ownerId = section.getAttribute('data-compare-owner');
+      var search = section.querySelector('[data-compare-search]'), results = section.querySelector('[data-compare-results]');
+      function owner(){ return data[cat].find(function(x){ return x.id === ownerId; }); }
+      function updateResults(){
+        var it = owner(), term = reviewText(search.value).toLowerCase();
+        if (!it || !term){ results.innerHTML = ''; return; }
+        var linked = comparisonItems(cat,it).map(function(x){return x.id;});
+        var matches = data[cat].filter(function(x){
+          return x.id !== ownerId && linked.indexOf(x.id) < 0 &&
+            [x[TITLE_KEY[cat]],x.reading,x.meaning,x.topic].filter(Boolean).join(' ').toLowerCase().indexOf(term) >= 0;
+        });
+        results.innerHTML = matches.slice(0,15).map(function(x){
+          return '<button type="button" class="compare-result" data-compare-add="'+esc(x.id)+'"><span><b>'+esc(x[TITLE_KEY[cat]])+'</b><small>'+esc(x.meaning || x.reading || '')+'</small></span><span>연결 +</span></button>';
+        }).join('') + (matches.length > 15 ? '<p class="record-help">검색어를 더 입력해 결과를 좁혀 주세요.</p>' : '') +
+          (!matches.length ? '<p class="record-help">연결할 수 있는 항목이 없어요.</p>' : '');
+      }
+      search.addEventListener('input',updateResults);
+      section.addEventListener('click',function(e){
+        var btn = e.target.closest('[data-compare-add],[data-compare-remove]');
+        if (!btn || section._saving) return;
+        var it = owner(), add = btn.hasAttribute('data-compare-add');
+        var id = btn.getAttribute(add?'data-compare-add':'data-compare-remove');
+        var other = data[cat].find(function(x){ return x.id === id; });
+        if (!it || !other || it === other || !loadedCategories[cat]) return;
+        if (hasDirtyEntry(document.getElementById(cat+'-list-container'))){ alert('수정 중인 항목을 먼저 저장해 주세요.'); return; }
+        if (add){
+          if (comparisonItems(cat,it).some(function(x){return x.id===id;})) return;
+          it.compareIds = comparisonIds(it).concat(id);
+        } else {
+          it.compareIds = comparisonIds(it).filter(function(x){return x!==id;});
+          other.compareIds = comparisonIds(other).filter(function(x){return x!==ownerId;});
+        }
+        var uidAtSave = fsUid;
+        section._saving = true;
+        section.querySelectorAll('button').forEach(function(b){ b.disabled = true; });
+        pushCategory(cat).then(function(ok){
+          if (uidAtSave !== fsUid) return;
+          section._saving = false;
+          if (!ok){
+            // Keep local change, as existing saves do, and provide an explicit retry.
+            var live = document.querySelectorAll('[data-compare-owner]');
+            Array.prototype.forEach.call(live,function(el){
+              if(el.getAttribute('data-compare-owner') === ownerId){
+                el.querySelectorAll('button').forEach(function(b){b.disabled=false;});
+              }
+            });
+            alert('비교 연결을 저장하지 못했어요. 연결 상태를 확인하고 항목을 수정·저장해 다시 동기화해 주세요.');
+          }
+          // Refresh all visible comparison sections without disturbing other open details or form drafts.
+          panel.querySelectorAll('[data-compare-owner]').forEach(function(el){
+            var current = data[cat].find(function(x){return x.id===el.getAttribute('data-compare-owner');});
+            if (!current) return;
+            var open = el.open || current.id === ownerId;
+            var holder = document.createElement('div');
+            holder.innerHTML = comparisonHtml(cat,current);
+            var next = holder.firstElementChild;
+            next.open = open;
+            el.replaceWith(next);
+          });
+          bindComparisonEvents(panel,cat);
+        });
+      });
+    });
+  }
   function renderDetail(cat, it){
     var rows = backRowsForDetail(cat, it);
     var progress = reviewListProgress(it, cat);
     var meta = (it.created ? '등록 ' + shortDate(it.created) : '') + (isReviewEnabled(it) && progress.next ? ' · 다음 복습 ' + shortDate(progress.next) : '');
     var html = (meta ? '<p class="detail-meta">'+esc(meta.replace(/^ · /, ''))+'</p>' : '') + rows.filter(function(r){ return r[1]; }).map(renderDetailRow).join('');
-    if (it.source){
-      var source = String(it.source), sourceHtml = esc(source);
-      if (/^https?:\/\/\S+$/i.test(source.trim())) sourceHtml = '<a href="'+esc(source.trim())+'" target="_blank" rel="noopener noreferrer">'+esc(source)+'</a>';
-      html += '<div class="row"><b>출처</b><span class="row-value record-source">'+sourceHtml+'</span></div>';
-    }
-    if (it.studyStatus === 'reference') html += '<div class="record-reference">기록만 보관 · 복습에서 제외된 항목이에요.</div>';
-    if (it.reviewQuestion || it.reviewAnswer || it.reviewCriteria){
-      html += '<details class="record-question"><summary>직접 만든 복습 문제</summary>' +
-        [['질문',it.reviewQuestion],['정답',it.reviewAnswer],['판단 기준',it.reviewCriteria]].filter(function(r){ return r[1]; }).map(renderDetailRow).join('') + '</details>';
-    }
+    html += comparisonHtml(cat, it);
     if (Array.isArray(it.aiHistory) && it.aiHistory.length) html += '<div class="ai-history-slot">'+aiHistoryHtml(it.aiHistory)+'</div>';
     html += '<div class="detail-actions">' +
       '<button class="ghost" data-edit="'+it.id+'" data-cat="'+cat+'">수정</button>' +
@@ -4022,6 +4108,7 @@ state.editMode[it.id] = false; refreshListOnly(cat);
   }
   function bindListEvents(cat){
     var panel = document.getElementById('panel-' + cat);
+    bindComparisonEvents(panel,cat);
     panel.querySelectorAll('[data-speak]').forEach(function(el){
       el.addEventListener('click', function(e){
         e.stopPropagation();   // 글자를 누르면 소리만 나고 펼쳐지진 않음
@@ -4229,8 +4316,6 @@ state.editMode[it.id] = false; refreshListOnly(cat);
     state.activeTab = cat;
     state.search[cat] = String(term || '').trim();
     state.kanaFilter[cat] = null;
-    if (!state.studyFilter) state.studyFilter = {};
-    state.studyFilter[cat] = 'all';
     if (cat === 'kanji') state.jlptFilter = null;
     if (isTopicCat(cat)) state.topicFilter[cat] = null;
     var matches = filteredSortedItems(cat), position = matches.findIndex(function(entry){ return entry.id === current.id; });
@@ -4248,8 +4333,7 @@ state.editMode[it.id] = false; refreshListOnly(cat);
     if (keepAddDraft){
       refreshListOnly(cat);
       var search = document.getElementById(cat + '-search'); if (search) search.value = state.search[cat];
-      var study = document.getElementById(cat + '-study-filter'); if (study) study.value = 'all';
-      renderKanaRow(cat);
+        renderKanaRow(cat);
     }
     setTimeout(function(){
       var detail = document.getElementById('detail-' + current.id);
@@ -4690,8 +4774,8 @@ function warnHtml(w){
       if (active && active.tagName === 'BUTTON' && active.id !== 'flip-btn') return;
       e.preventDefault(); state.reviewFlipped = true; renderReview(); return;
     }
-    if (state.reviewFlipped && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')){
-      e.preventDefault(); advanceReview(e.key === 'ArrowRight');
+    if (state.reviewFlipped && (['ArrowLeft','ArrowDown','ArrowRight'].indexOf(e.key) !== -1)){
+      e.preventDefault(); advanceReview(e.key === 'ArrowDown' ? 'uncertain' : e.key === 'ArrowRight');
     }
   });
 
