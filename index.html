@@ -78,7 +78,7 @@
   header.top .stamp {
     display: inline-block; border: 2px solid var(--hanko); color: var(--hanko);
     font-size: 12px; padding: 2px 8px; border-radius: 2px; transform: rotate(-4deg);
-    font-family: 'Noto Serif JP', serif; font-weight: 700;
+    font-family: 'Noto Sans KR', sans-serif; font-weight: 800; white-space: nowrap; flex-shrink: 0;
   }
   header.top p.sub { color: var(--muted); margin: 6px 0 0; font-size: 14px; padding-right: 50px; }
   .sync-badge { color: var(--muted); font-size: 12px; display: block; margin-top: 4px; cursor: help; }
@@ -686,7 +686,7 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   form.entry .actions { gap: 12px; align-items: center; flex-wrap: wrap; }
   .entry-shortcut { margin-right: auto; color: var(--muted); font-size: 12px; }
   .entry-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .entry-toolbar > span { color: var(--muted); font-size: 12px; }
+  .entry-toolbar { justify-content: flex-end; }
   .entry-toolbar button { flex-shrink: 0; }
   .genko-cell { border-color: var(--ink); border-radius: 4px; }
   .genko-cell input { min-height: 0; border-radius: 0; padding: 0; font-family: 'Noto Serif JP', serif; line-height: 1; }
@@ -750,9 +750,9 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   @media (max-width: 560px) {
     #app { padding: 12px 9px 40px; }
     header.top { margin-bottom: 0; }
-    header.top .title-row { padding-right: 135px; gap: 7px; }
-    header.top h1 { font-size: 19px; }
-    header.top .stamp { display: none; }
+    header.top .title-row { padding-right: 116px; gap: 6px; flex-wrap: wrap; }
+    header.top h1 { font-size: clamp(16px, 5vw, 19px); white-space: nowrap; }
+    header.top .stamp { display: inline-block; font-size: 10px; padding: 1px 4px; }
     .header-tools { gap: 5px; }
     .header-search { padding: 0 10px; font-size: 12px; }
     .settings-gear { width: 36px; }
@@ -855,6 +855,7 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   .cloze-sync { display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; font-size:11px; color:var(--muted); margin:8px 0; }
   .cloze-mode-panel .cloze-sync { justify-content:flex-start; margin-bottom:0; }
   .cloze-sync button { font-size:11px; }
+  .cloze-sync:empty, .ai-note:empty { display:none; }
   .cloze-wait { min-height:200px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:9px; }
   .cloze-wait h3 { margin:0; font-size:18px; }
   .cloze-wait p { margin:0; color:var(--muted); font-size:13px; white-space:pre-wrap; }
@@ -897,7 +898,6 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
 <div id="login-screen">
   <div class="login-card">
     <h1 class="serif">일본어 학습 노트</h1>
-    <p class="sub">로그인하면 어느 기기에서든 같은 내용을 볼 수 있어요.</p>
     <label for="login-email">이메일</label>
     <input type="email" id="login-email" autocomplete="email">
     <label for="login-password">비밀번호</label>
@@ -916,7 +916,7 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
       <h1>일본어 학습 노트</h1>
       <span class="stamp">흠쌤</span>
     </div>
-    <div class="badge-row"><span class="sync-badge" id="sync-badge" role="status" aria-live="polite" title="변경 내용을 계정에 저장해요.">기록 불러오는 중…</span><span class="sync-badge" id="streak-badge"></span></div>
+    <div class="badge-row"><span class="sync-badge" id="sync-badge" role="status" aria-live="polite" title="동기화 상태">기록 불러오는 중…</span><span class="sync-badge" id="streak-badge"></span></div>
     <div class="header-tools"><button type="button" class="header-search" id="search-all-btn" aria-haspopup="dialog">전체 검색</button><button type="button" class="settings-gear" id="settings-btn" title="설정" aria-label="설정" aria-haspopup="dialog">⚙</button></div>
     <nav class="tabs" id="tabs" aria-label="학습 자료"></nav>
   </header>
@@ -1664,7 +1664,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   // Firestore Standard document-size estimate using the documented UTF-8/type formula.
   // Read the server docs only on request; no polling and no extra reads per edit.
   var FIRESTORE_DOCUMENT_MAX = 1048576;
-  var storageMeter=null, storageMeterBusy=false, storageMeterTicket=0;
+  var storageMeter=null, storageMeterBusy=false, storageMeterTicket=0, storageMeterOpen=false;
   function fsStringSize(value){return new TextEncoder().encode(String(value)).length+1;}
   function fsPathSize(path){return String(path).split('/').filter(Boolean).reduce(function(n,s){return n+fsStringSize(s);},16);}
   function fsValueSize(v){
@@ -1691,7 +1691,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   async function measureStorage(){
     if(!fsUid||storageMeterBusy)return;
     var owner=fsUid,ticket=++storageMeterTicket,coll=catCollection(owner),base='users/'+owner+'/categories/';
-    storageMeterBusy=true;storageMeter=null;if(state.settingsOpen)renderSettings();
+    storageMeterOpen=true;storageMeterBusy=true;storageMeter=null;if(state.settingsOpen)renderSettings();
     var ids=['kanji','vocab','grammar','expr','aiClozeBank'];
     var rows=await Promise.all(ids.map(async function(id){
       try{
@@ -1711,7 +1711,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         combined.push(row);var g=groupedStore&&groupedStore.groups[row.name];
         if(!g||!g.ready){combined.push(meterRow(row.name+' 묶음',null,'동기화 실패 · 연결·권한 확인'));return;}
         var max=0;g.groups.forEach(function(d,id){max=Math.max(max,groupedBytes(owner,row.name,id,d));});
-        combined.push(meterRow(row.name+' 묶음 중 최대',max,g.meta.total+'개 항목 / '+g.groups.size+'묶음 · 서버 수신 자료 기준'));
+        combined.push(meterRow(row.name+' 묶음 중 최대',max,g.meta.total+'개 항목 / '+g.groups.size+'묶음'));
       });rows=combined;
     }else if(kanjiStore&&kanjiStore.mode==='v2'&&loadedCategories.kanji){
       var max=0;
@@ -1721,17 +1721,31 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     storageMeter={rows:rows,at:new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})};storageMeterBusy=false;
     if(state.settingsOpen)renderSettings();
   }
+  function toggleStorageMeter(){
+    if(storageMeterBusy)return;
+    if(!storageMeter&&!storageMeterOpen)return measureStorage();
+    storageMeterOpen=!storageMeterOpen;
+    if(state.settingsOpen){
+      renderSettings();
+      var button=document.getElementById('storage-measure');
+      if(button&&typeof button.focus==='function')button.focus();
+    }
+  }
   function renderStorageMeter(){
-    var html='<div class="settings-section"><h3>Firestore 문서 용량</h3><p class="settings-help">필요할 때만 기존 서버 문서 5개를 확인하고, 묶음 저장 사용 시 각 분류의 가장 큰 묶음도 표시해요. 공식 바이트 계산식으로 추정합니다. 문서당 한도 1,024 KiB (1 MiB). 색인·네트워크 요금은 별도예요.</p><div class="direction-row"><button type="button" id="storage-measure"'+(storageMeterBusy?' disabled':'')+'>'+ (storageMeterBusy?'확인 중…':'문서 용량 확인')+'</button></div>';
-    if(storageMeter){
-      html+='<p class="record-help">확인 '+esc(storageMeter.at)+' · 실제 값에 근사한 계산</p><div class="storage-meter-rows">'+storageMeter.rows.map(function(r){
+    var expanded=storageMeterOpen;
+    var label=storageMeterBusy?'확인 중…':expanded?'접기':storageMeter?'다시 펼치기':'문서 용량 확인';
+    var html='<div class="settings-section"><h3>Firestore 문서 용량</h3><div class="direction-row"><button type="button" id="storage-measure" aria-expanded="'+expanded+'" aria-controls="storage-results"'+(storageMeterBusy?' disabled':'')+'>'+label+'</button>'+
+      (expanded&&storageMeter?'<button type="button" id="storage-refresh">새로고침</button>':'')+'</div>';
+    html+='<div id="storage-results"'+(expanded?'':' hidden')+'>';
+    if(expanded&&storageMeter){
+      html+='<p class="record-help">확인 '+esc(storageMeter.at)+' · 문서당 1,024 KiB · 추정치</p><div class="storage-meter-rows">'+storageMeter.rows.map(function(r){
         var pct=r.bytes===null?null:r.bytes/FIRESTORE_DOCUMENT_MAX*100;
         return '<div class="storage-meter-row"><div><b>'+esc(r.name)+'</b> '+(r.bytes===null?'':'<span>'+esc(meterSizeText(r.bytes))+' / 1,024 KiB · '+pct.toFixed(1)+'%</span>')+'</div>'+
           (pct===null?'':'<div class="storage-meter-track" role="img" aria-label="문서 한도 '+pct.toFixed(1)+'퍼센트"><i style="width:'+Math.min(100,pct)+'%;background:'+(pct>=90?'#b95757':pct>=70?'#a16b23':'var(--jade)')+'"></i></div>')+
           (r.detail?'<small>'+esc(r.detail)+'</small>':'')+'</div>';
-      }).join('')+'</div>';
+      }).join('')+'</div><div class="direction-row" style="justify-content:flex-end"><button type="button" id="storage-collapse" aria-controls="storage-results">접기</button></div>';
     }
-    return html+'</div>';
+    return html+'</div></div>';
   }
 
   // V3: each category owns an independent batches subcollection. The root manifest is
@@ -2162,12 +2176,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function groupedSettingsHtml(){
     var root=groupedStore;if(!root)return '';
-    var html='<div class="settings-section"><h3>학습 데이터 저장 구조</h3><p class="settings-help">한자·단어·문법·표현·AI 문제 모두 하위 batches 컬렉션에 최대 50개씩 저장해요. 큰 문서는 용량에 맞춰 더 작게 나눕니다.</p>';
-    if(root.mode==='legacy')html+='<p class="record-help">기존 저장 방식 사용 중 · 원본은 삭제하지 않고 복사 및 검증 후 전환해요.</p><div class="direction-row"><button type="button" id="grouped-migrate"'+(root.busy?' disabled':'')+'>전체 묶음 저장으로 안전하게 전환</button></div>';
+    var html='<div class="settings-section"><h3>학습 데이터 저장 구조</h3>';
+    if(root.mode==='legacy')html+='<p class="record-help">기존 저장 방식 사용 중 · 원본 보존 방식으로 전환</p><div class="direction-row"><button type="button" id="grouped-migrate"'+(root.busy?' disabled':'')+'>전체 묶음 저장으로 전환</button></div>';
     else if(root.mode==='active'){
-      html+='<p class="record-help"><b>묶음 저장 사용 중</b> · 기존 상위 문서는 보존 원본입니다.</p>';
-      GROUPED_CATS.forEach(function(cat){var s=root.groups[cat],label=CATS[cat]?CATS[cat].label:'AI 문제';if(!s&&cat==='aiClozeBank')html+='<p class="record-help">AI 문제 · 복습, 백업 또는 용량 확인 시 불러와요.</p>';if(s&&s.meta)html+='<p class="record-help">'+esc(label)+' · '+s.meta.total+'개 / '+s.groups.size+'묶음'+(s.pending.size?' · '+s.pending.size+'개 미저장':'')+'</p>';if(s&&s.pending.size)html+='<div class="direction-row"><button type="button" data-grouped-retry="'+cat+'">미저장 항목 재시도</button></div>';if(s&&s.error)html+='<p class="record-help">'+esc(s.error)+'</p>';});
-    }else html+='<p class="record-help">저장 구조를 확인하는 중이거나 연결에 문제가 있어요.</p>';
+      html+='<p class="record-help"><b>묶음 저장 사용 중</b> · 최대 50개/묶음</p>';
+      GROUPED_CATS.forEach(function(cat){var s=root.groups[cat],label=CATS[cat]?CATS[cat].label:'AI 문제';if(s&&s.meta)html+='<p class="record-help">'+esc(label)+' · '+s.meta.total+'개 / '+s.groups.size+'묶음'+(s.pending.size?' · '+s.pending.size+'개 미저장':'')+'</p>';if(s&&s.pending.size)html+='<div class="direction-row"><button type="button" data-grouped-retry="'+cat+'">미저장 항목 재시도</button></div>';if(s&&s.error)html+='<p class="record-help">'+esc(s.error)+'</p>';});
+    }else html+='<p class="record-help">저장 구조 확인 중 · 연결 상태 확인</p>';
     if(root.mode==='legacy'&&kanjiStore&&kanjiStore.pending.size)html+='<div class="direction-row"><button type="button" id="kanji-retry-save">미저장 한자 재시도</button></div>';
     if(root.notice)html+='<p class="settings-help" role="status" aria-live="polite">'+esc(root.notice)+'</p>';
     return html+'</div>';
@@ -2256,7 +2270,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     refreshSyncBadge();
   }
   function detachFirestore(){
-    storageMeterTicket++;storageMeter=null;storageMeterBusy=false;backupOperation=null;backupNotice='';state.pendingImport=null;
+    storageMeterTicket++;storageMeter=null;storageMeterBusy=false;storageMeterOpen=false;backupOperation=null;backupNotice='';state.pendingImport=null;
     groupedStop();stopLegacyStores();
     cancelClozeRequest(); stopClozeCloud();
     clozeCacheOwner = null; clozeCache = {}; clozePending = {};
@@ -2304,10 +2318,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var el = document.getElementById('sync-badge');
     if (!el) return;
     var map = {
-      loading: { text: '☁️ 기록 불러오는 중…', title: '기존 기록을 불러오고 있어요.' },
-      saving: { text: '☁️ 저장 중…', title: '서버에 저장 결과를 확인하고 있어요.' },
-      synced: { text: '☁️ 저장 완료', title: '불러오기와 대기 중인 기록 저장이 완료되었어요.' },
-      error: { text: '⚠ 저장하지 못했어요', title: '연결을 확인한 뒤 다시 저장해 주세요. 작성 중인 입력 내용은 폼에 남아 있어요.' }
+      loading: { text: '☁️ 기록 불러오는 중…', title: '기록 불러오는 중' },
+      saving: { text: '☁️ 저장 중…', title: '서버 저장 중' },
+      synced: { text: '☁️ 저장 완료', title: '동기화 완료' },
+      error: { text: '⚠ 저장 실패', title: '연결을 확인한 뒤 다시 저장해 주세요. 작성 중인 입력 내용은 폼에 남아 있어요.' }
     };
     var m = map[status] || { text: '', title: '' };
     el.textContent = m.text;
@@ -3331,8 +3345,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     persistClozeLocal();
   }
   function clozeSyncHtml(){
-    var msg=clozeCloudError?'AI 문제 동기화 오류 · '+clozeCloudError:clozeCloudSaving?'AI 문제 저장 중…':clozeLookup?'AI 문제 불러오는 중…':Object.keys(clozePending).length?'동기화 대기 중':'AI 문제는 PC·모바일에서 공유돼요.';
-    return '<span class="cloze-sync-text">'+esc(msg)+'</span>'+(clozeCloudError?'<button type="button" class="ghost cloze-cloud-retry">동기화 재시도</button>':'');
+    var msg=clozeCloudError?'AI 문제 동기화 오류 · '+clozeCloudError:clozeCloudSaving?'AI 문제 저장 중…':clozeLookup?'AI 문제 불러오는 중…':Object.keys(clozePending).length?'AI 문제 동기화 대기 중':'';
+    return (msg?'<span class="cloze-sync-text">'+esc(msg)+'</span>':'')+(clozeCloudError?'<button type="button" class="ghost cloze-cloud-retry">동기화 재시도</button>':'');
   }
   function updateClozeSyncStatus(){
     document.querySelectorAll('[data-cloze-sync]').forEach(function(el){
@@ -3674,14 +3688,14 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       choices.map(function(pair){
         var active=pair[0]==='all'?!state.clozeTypes:!!state.clozeTypes&&state.clozeTypes.indexOf(pair[0])!==-1;
         return '<button type="button" data-cloze-type="'+pair[0]+'" class="'+(active?'active':'')+'" aria-pressed="'+active+'">'+pair[1]+'</button>';
-      }).join('')+'</div><p class="record-help">'+(state.clozeTypes?'선택한 유형만 출제해요. 여러 유형을 함께 선택할 수 있어요.':'각 유형에서 한 문제씩 돌아가며 출제해요. 원하는 유형을 여러 개 선택해도 돼요.')+' (표현 속 단어는 표현에 포함)</p>';
+      }).join('')+'</div>';
   }
   function clozeModeHtml(){
     if(selectedReviewGoal()!=='cloze')return '';
     return '<div class="cloze-mode-panel"><div class="direction-row" role="group" aria-label="AI 빈칸 출제 방식"><span class="direction-label">출제 방식</span>'+
       ['choice','written'].map(function(mode){var active=clozeMode()===mode;return '<button type="button" data-cloze-mode="'+mode+'" class="'+(active?'active':'')+'" aria-pressed="'+active+'">'+(mode==='choice'?'객관식':'주관식')+'</button>';}).join('')+
-      '</div><p class="record-help">한국어 해석과 AI 해설 제공 · '+(clozeMode()==='choice'?'보기 4개 중 선택':'일본어 직접 입력')+' · 생성한 문제는 PC·모바일에서 재사용해요.</p>'+
-      (!state.aiKey?'<p class="record-help">새 문제를 만들려면 Gemini API 키가 필요해요. <button type="button" class="ghost" id="cloze-settings">AI 설정</button></p>':'')+clozeScopeHtml()+clozeCloudMarkup()+'</div>';
+      '</div>'+
+      (!state.aiKey?'<p class="record-help">Gemini API 키 필요 <button type="button" class="ghost" id="cloze-settings">AI 설정</button></p>':'')+clozeScopeHtml()+clozeCloudMarkup()+'</div>';
   }
   var CLOZE_SYSTEM = [
     '한국인 일본어 학습자를 위한 문맥 빈칸 문제를 출제하는 정확한 교사다.',
@@ -3812,8 +3826,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if(waitingCloud)lookupClozeWindow(cur);
       var busy=!!state.clozeRequest||waitingCloud;
       var error=cur.quizError||lookupError;
-      panel.innerHTML=progress+'<div class="flashcard question-card cloze-wait" role="status" aria-live="polite"><h3>'+(error?'문제를 생성하지 못했어요':(waitingCloud?'저장된 AI 문제를 불러오는 중':busy?'AI가 문제를 만들고 있어요':'AI 빈칸 문제 준비 중'))+'</h3>'+
-        '<p>'+esc(error||(waitingCloud?'다른 기기에서 만든 문제가 있는지 확인하고 있어요.':busy?'새 일본어 예문, 한국어 뜻과 해설을 생성하고 있어요.':'등록한 학습 항목으로 문제를 만들어요.'))+'</p>'+
+      panel.innerHTML=progress+'<div class="flashcard question-card cloze-wait" role="status" aria-live="polite"><h3>'+(error?'문제 생성 실패':(waitingCloud?'저장된 AI 문제 불러오는 중…':busy?'AI 문제 생성 중…':'문제 준비 중…'))+'</h3>'+
+        (error?'<p>'+esc(error)+'</p>':'')+
         (busy?'<div class="cloze-loading" aria-hidden="true"></div>':'')+'</div><div class="review-actions">'+
         (error?'<button type="button" class="primary" id="cloze-retry">다시 생성</button><button type="button" class="secondary" id="cloze-open-settings">AI 설정</button>':'')+
         '<button type="button" class="secondary" id="cloze-skip">건너뛰기</button></div>'+
@@ -3826,7 +3840,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var q=cur.quiz,mode=clozeMode(),flipped=state.reviewFlipped,response=cur.quizResponse||'',correct=clozeAnswerMatches(q,response);
     var category=cur.kword?'한자 예시 단어':cur.eword?'표현 속 단어':CATS[cur.cat].label;
     var html=progress+'<div class="flashcard question-card cloze-card ai-cloze-card" id="flashcard-el">'+
-      '<div class="cat-tag '+CATS[cur.cat].color+'">'+esc(category)+' · '+(mode==='choice'?'객관식':'주관식')+'</div><div class="review-question">한국어 뜻에 맞는 표현을 빈칸에 넣으세요.</div>'+
+      '<div class="cat-tag '+CATS[cur.cat].color+'">'+esc(category)+' · '+(mode==='choice'?'객관식':'주관식')+'</div><div class="review-question">빈칸에 들어갈 표현</div>'+
       '<div class="front">'+esc(q.sentence.replace('[[BLANK]]','（　　）'))+'</div><div class="cloze-translation">'+esc(q.translation)+'</div>';
     if(mode==='choice'){
       html+='<div class="cloze-options" role="group" aria-label="보기">'+cur.quizOrder.map(function(opt,i){
@@ -3840,8 +3854,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       html+='<div class="cloze-written-box"><label for="cloze-written">나의 답안</label><input type="text" id="cloze-written" lang="ja" autocomplete="off" spellcheck="false" placeholder="日本語で入力…" value="'+esc(response)+'"'+(flipped?' readonly':'')+'></div>';
     }
     if(flipped){
-      var feedback=cur.quizRevealedByPass?'정답을 확인해 보세요.':correct?'정답이에요!':mode==='choice'?'다른 보기를 선택했어요.':'예시 정답과 달라요. 다른 자연스러운 답도 있을 수 있으니 직접 판단해 주세요.';
-      html+='<div class="cloze-feedback '+(correct?'correct':'neutral')+'" role="status">'+esc(feedback)+'</div>'+
+      var feedback=cur.quizRevealedByPass?'':correct?'정답':mode==='choice'?'오답':'예시 답안과 다름 · 다른 자연스러운 답도 인정 가능';
+      html+=(feedback?'<div class="cloze-feedback '+(correct?'correct':'neutral')+'" role="status">'+esc(feedback)+'</div>':'')+
         '<div class="cloze-result"><div class="cloze-result-heading">정답</div><div class="cloze-correct-answer" lang="ja">'+esc(q.answer)+'</div>'+
         '<div class="cloze-completed" lang="ja">'+esc(q.sentence.replace('[[BLANK]]',q.answer))+'</div>'+
         (q.accepted.length?'<div class="record-help">다른 허용 답안: '+esc(q.accepted.join(' · '))+'</div>':'')+
@@ -3856,7 +3870,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       html+='<div class="review-actions"><button type="button" class="primary" id="cloze-check"'+(!response.trim()?' disabled':'')+'>정답 확인</button><button type="button" class="secondary" id="cloze-reveal">모르겠어요</button></div>';
     }
     html+='<div class="cloze-tools"><button type="button" class="ghost" id="cloze-regenerate">새 문제 생성</button><button type="button" class="ghost" id="cloze-skip">채점 없이 건너뛰기</button>'+
-      (state.reviewHistory.length?'<button type="button" class="ghost" id="undo-btn">직전 채점 되돌리기 (Z)</button>':'')+'</div><p class="cloze-disclaimer">AI가 만든 문제와 해설이므로 오류가 있을 수 있어요. 애매한 문제는 채점하지 않고 건너뛸 수 있어요.</p>';
+      (state.reviewHistory.length?'<button type="button" class="ghost" id="undo-btn">직전 채점 되돌리기 (Z)</button>':'')+'</div>'+(flipped?'<p class="cloze-disclaimer">AI 문제·해설의 오류 가능성 있음</p>':'');
     panel.innerHTML=html+clozeCloudMarkup();
     updateClozeSyncStatus();
     bind('leave-review',leaveReview);bind('cloze-skip',skipCloze);bind('undo-btn',undoLastReview);
@@ -3906,43 +3920,43 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     } else if (cat === 'grammar' && (selected === 'meaning' || selected === 'recall')){
       if (rule){
         goal = 'grammarRule';
-        question = '이 항목의 접속·형성 규칙을 설명해 보세요.';
+        question = '접속·형성 규칙';
         rows = [['접속·형성 규칙', rule]];
-        criteria = '해당 품사·동사 그룹의 접속 형태와 변화 규칙을 맞게 설명했으면 성공이에요.';
+        criteria = '접속 형태·변화 규칙 일치';
       } else {
         if (selected === 'recall' || !meaning) return null;
         goal = 'meaning';
-        question = '이 문형·조사가 이 주제에서 나타내는 뜻을 떠올리세요.';
+        question = '문형·조사의 뜻';
         rows = [['뜻', meaning]];
-        criteria = '이 항목에 적힌 의미를 자기 말로 설명했으면 성공이에요. 접속 규칙은 참고 자료에 적을 수 있어요.';
+        criteria = '핵심 의미 일치';
       }
     } else if (selected === 'meaning'){
       if (!meaning) return null;
-      question = cat === 'kanji' ? '이 한자의 대표 뜻 한 가지를 떠올리세요.' : '이 단어·표현의 핵심 뜻을 떠올리세요.';
+      question = cat === 'kanji' ? '대표 뜻 한 가지' : '핵심 뜻';
       rows = [[cat === 'kanji' ? '기록된 뜻' : '뜻', meaning]];
-      criteria = cat === 'kanji' ? '기록된 뜻 중 대표 뜻 한 가지를 설명했으면 성공이에요.' : '핵심 뜻을 자기 말로 설명했으면 성공이에요. 한국어 문구가 똑같을 필요는 없어요.';
+      criteria = cat === 'kanji' ? '대표 뜻 한 가지 일치' : '의미가 같으면 정답';
     } else if (selected === 'reading'){
       // 가나만 적힌 앞면은 읽기 정답을 이미 보여 주므로 읽기 문제에서 제외한다.
       if (cat !== 'vocab' || !reading || !/[\u3400-\u9fff々]/.test(term) || !reviewHasJapanese(reading)) return null;
-      question = '이 단어의 일본어 읽기를 말해 보세요.';
+      question = '일본어 읽기';
       rows = [['읽기', reading]];
-      criteria = '기록된 읽기와 장음·촉음이 맞으면 성공이에요. 답을 보기 전에 소리 내어 확인해 보세요.';
+      criteria = '읽기·장음·촉음 일치';
     } else if (selected === 'recall'){
       if (cat === 'kanji' || !meaning || !reviewHasJapanese(term)) return null;
       front = meaning;
-      question = '이 뜻을 일본어로 표현해 보세요.';
+      question = '뜻에 맞는 일본어 표현';
       rows = [['등록한 일본어', term]];
       if (reading) rows.push(['읽기', reading]);
-      criteria = '뜻과 상황에 맞는 자연스러운 일본어면 성공이에요. 등록한 표현과 다른 올바른 표현도 인정해요.';
+      criteria = '같은 뜻의 자연스러운 다른 표현도 인정';
       answerTitle = '정답 예시';
     } else if (selected === 'listening'){
       if ((cat !== 'vocab' && cat !== 'expr') || !meaning || !reviewSpeech(it, cat)) return null;
       front = '🎧';
-      question = '소리를 듣고 핵심 뜻을 떠올리세요.';
+      question = '듣고 뜻 떠올리기';
       rows = [['들린 일본어', term]];
       if (reading) rows.push(['읽기', reading]);
       rows.push(['뜻', meaning]);
-      criteria = '소리로 들은 말의 핵심 뜻을 설명했으면 성공이에요.';
+      criteria = '핵심 뜻 일치';
     } else return null;
     var speakText = reviewSpeech(it, cat);
     if (selected === 'cloze') speakText = '';
@@ -4156,23 +4170,15 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '<div class="level-chart">' + bars + '</div><div class="level-chart-caption">복습 단계 분포 · ' + esc(REVIEW_GOALS[selectedReviewGoal()]) + ' · ' + cards.length + '개</div></div>';
   }
   function renderDirectionRow(){
-    var goalHelp = {
-      meaning:'단어·한자·표현의 뜻과 문법의 접속·형성 규칙을 확인해요.',
-      reading:'한자가 포함된 단어의 일본어 읽기를 말해 보세요.',
-      recall:'일본어 표현과 문법 규칙을 직접 떠올려 보세요.',
-      listening:'소리를 듣고 단어·표현의 뜻을 떠올리세요.',
-      cloze:'Gemini가 학습 항목에 맞는 일본어 문장과 뜻, 해설을 만들어요.'
-    };
     return '<div class="review-goal-box review-goal-compact"><div class="direction-row" role="group" aria-label="복습 목표"><span class="direction-label">복습 목표</span>' +
       Object.keys(REVIEW_GOALS).map(function(goal){
         var active = selectedReviewGoal() === goal;
         return '<button type="button" data-review-goal="' + goal + '" aria-pressed="' + active + '" class="' + (active ? 'active' : '') + '">' + REVIEW_GOALS[goal] + '</button>';
-      }).join('') + '</div><p class="review-goal-help">' + esc(goalHelp[selectedReviewGoal()]) + '</p></div>';
+      }).join('') + '</div></div>';
   }
   function renderSpeakToggle(){
     return '<div class="direction-row"><label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">' +
-      '<input type="checkbox" id="speak-toggle"' + (state.autoSpeak ? ' checked' : '') + '> 정답을 확인하면 발음 자동 재생</label>' +
-      '<span class="direction-label">듣기 문제는 답을 보기 전에 재생돼요.</span></div>';
+      '<input type="checkbox" id="speak-toggle"' + (state.autoSpeak ? ' checked' : '') + '> 정답 확인 시 발음 자동 재생</label></div>';
   }
 
   function renderBackupRow(){
@@ -4189,13 +4195,13 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<button type="button" class="secondary" id="import-replace"'+(p.busy?' disabled':'')+'>백업 후 '+(p.data?'전체 교체':'AI 문제 교체')+'</button>'+
         '<button type="button" class="ghost" id="import-cancel"'+(p.busy?' disabled':'')+'>취소</button></div>'+
         (p.data?'<label style="display:block;font-size:13px;margin-top:12px"><input type="checkbox" id="import-settings"'+(p.restoreSettings?' checked':'')+(p.busy?' disabled':'')+'> 복습 설정·테마·직접 편집한 팁도 복원</label>':'')+
-        '<p class="settings-help">'+(p.aiEntries===null?'기존 학습 전용 백업이라 현재 AI 문제를 유지해요.':p.data?'합치기는 같은 ID의 학습 기록과 AI 문제를 유지해요. 전체 교체는 둘 다 백업의 내용으로 바꿔요.':'이전 AI 전용 백업이에요. 학습 기록은 변경하지 않아요.')+' API 키는 포함되지 않아요.</p></div>';
+        '<p class="settings-help">'+(p.aiEntries===null?'학습 기록 전용 · 현재 AI 문제 유지':p.data?'합치기: 기존 항목 유지 / 전체 교체: 학습 기록과 AI 문제 모두 교체':'AI 문제 전용 · 학습 기록 유지')+ '</p></div>';
     }
     return html;
   }
 
   function renderCapRow(){
-    return '<div class="direction-row"><span class="direction-label">한 번에 복습할 개수:</span>' +
+    return '<div class="direction-row"><span class="direction-label">복습 개수</span>' +
       [20, 30, 50, 'all'].map(function(n){
         return '<button type="button" data-cap="' + n + '" class="' + (state.dailyCap === n ? 'active' : '') + '">' + (n === 'all' ? '전체' : n + '개') + '</button>';
       }).join('') + '</div>';
@@ -4257,8 +4263,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       });
       var pickHtml = (catChips ? '<div class="cat-review-row">' + catChips + '</div>' : '') + topicHtml +
         (all && !isCloze ? '<div class="review-start-row" style="margin-top:14px"><button type="button" class="secondary" id="start-all">전체 항목 연습 (' + all + '개)</button></div>' : '');
-      var titleHtml = due ? (isCloze&&state.clozeTypes?'선택 유형 · ':'')+'오늘 예정 <strong>' + due + '</strong>개' : (all ? '오늘 예정된 복습을 마쳤어요' : '이 목표로 복습할 항목이 없어요');
-      var statusText = due ? (due > cap ? '한 번에 ' + cap + '개씩 진행해요.' : '') : (all ? '' : (selectedReviewGoal() === 'cloze' ? '일본어 학습 항목과 뜻 또는 접속 형태를 등록하면 AI 빈칸 문제를 만들 수 있어요.' : '이 복습 목표에 맞는 뜻·읽기·접속형 등을 기록해 주세요.'));
+      var titleHtml = due ? (isCloze&&state.clozeTypes?'선택 유형 · ':'')+'오늘 예정 <strong>' + due + '</strong>개' : (all ? '오늘 복습 완료' : '복습 대상 없음');
+      var statusText = due ? (due > cap ? '이번 복습 '+cap+'개' : '') : (all ? '' : (selectedReviewGoal() === 'cloze' ? '일본어와 뜻·접속형을 등록하세요.' : '뜻·읽기·접속형을 등록하세요.'));
       if(selectedReviewGoal()==='cloze')ensureClozeCloud();
       panel.innerHTML = renderDirectionRow() + clozeModeHtml() +
         '<div class="review-start-panel"><div class="review-start-copy"><h2 class="review-start-title">' + titleHtml + '</h2>' +
@@ -4315,9 +4321,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     }
     if (!cur){
       var remaining = selectedReviewPool('due').length, left = currentMissed().length;
-      panel.innerHTML = '<div class="review-done"><h3 class="serif">이번 복습을 마쳤어요</h3><p>' +
-        (remaining ? '오늘 예정된 카드가 ' + remaining + '개 남아 있어요.' : '선택한 목표의 오늘 예정된 복습을 마쳤어요.') + '</p>' +
-        (left ? '<p>오늘 다시 확인할 항목이 ' + left + '개 있어요.</p>' : '') + '<div class="review-actions">' +
+      panel.innerHTML = '<div class="review-done"><h3 class="serif">복습 완료</h3><div class="review-actions">' +
         (remaining ? '<button type="button" class="primary" id="continue-due">남은 오늘 복습 이어하기 (' + remaining + '개)</button>' : '') +
         (left ? '<button type="button" class="' + (remaining ? 'secondary' : 'primary') + '" id="retry-missed">오답·애매함 다시 풀기 (' + left + '개)</button>' : '') +
         '<button type="button" class="secondary" id="back-summary">돌아가기</button>' +
@@ -4342,12 +4346,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       html += '<div class="back review-answer"><h3>' + esc(cur.answerTitle) + '</h3>' + cur.answerRows.map(renderDetailRow).join('') +
         (cur.speakText ? '<button type="button" class="secondary" id="answer-speak-btn">🔊 발음 확인</button>' : '') + '</div>';
     }
-    html += '<div class="review-criteria"><b>성공 기준</b><span>' + esc(cur.criteria) + '</span></div></div>';
+    html += (state.reviewFlipped&&cur.criteria?'<div class="review-criteria"><span>채점 기준 · '+esc(cur.criteria)+'</span></div>':'')+'</div>';
     if (state.reviewFlipped){
       html += '<div class="review-actions"><button type="button" class="forgot" id="forgot-btn">모름 (←)</button><button type="button" class="uncertain" id="uncertain-btn">애매함 (↓)</button><button type="button" class="remembered" id="remember-btn">기억함 (→)</button></div>';
       var referenceRows = backRowsFor(cur.cat, cur.item);
       if (referenceRows.length) html += '<details class="review-reference"><summary>기록 전체 · 예문 · 참고 자료</summary><div class="item-detail">' + referenceRows.map(renderDetailRow).join('') + '</div></details>';
-    } else html += '<div class="review-actions"><button type="button" class="primary" id="flip-btn">답 확인 (Space)</button></div><p class="swipe-hint">먼저 직접 답한 뒤 확인해 보세요.</p>';
+    } else html += '<div class="review-actions"><button type="button" class="primary" id="flip-btn">답 확인 (Space)</button></div>';
     if (state.reviewHistory.length) html += '<div class="review-actions"><button type="button" class="secondary" id="undo-btn">직전 채점 되돌리기 (Z)</button></div>';
     panel.innerHTML = html;
     document.getElementById('leave-review').addEventListener('click', leaveReview);
@@ -4693,15 +4697,14 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var uncertain = r.verdict === 'uncertain';
     var diff = aiDiff(sentence, corrected);
     var html = '<div class="ai-card ' + (isFix ? 'fix' : 'ok') + '">' +
-      '<div class="ai-verdict">' + (uncertain ? 'AI 검토: 문맥 확인이 필요해요' : (isFix ? '✏️ AI 교정 제안' : 'AI 검토: 수정 제안 없음')) + '</div>' +
+      '<div class="ai-verdict">' + (uncertain ? 'AI 검토: 문맥 확인 필요' : (isFix ? '✏️ AI 교정 제안' : 'AI 검토: 수정 제안 없음')) + '</div>' +
       '<div class="ai-diff-label">작성한 원문</div><div class="ai-diff-line">'+diff.before+'</div>';
     if (isFix) html += '<div class="ai-diff-label">교정 제안</div><div class="ai-diff-line">' + diff.after + '</div>';
     if (r.explain) html += '<div class="ai-diff-label">수정 이유 · 설명</div><div class="ai-explain">' + esc(r.explain) + '</div>';
-    if (r.usesTarget === false) html += '<div class="ai-note ai-err">⚠️ 학습 중인 항목이 문장에서 제대로 쓰이지 않은 것 같아요.</div>';
+    if (r.usesTarget === false) html += '<div class="ai-note ai-err">⚠️ 학습 항목의 쓰임 확인 필요</div>';
     if (r.alt && String(r.alt).trim()) html += '<div class="ai-alt">다른 표현: ' + esc(r.alt) + '</div>';
     html += '<div class="ai-note" data-ai-stale>'+ (ta.value !== sentence ? '요청 뒤 문장이 바뀌었어요. 원문과 제안을 비교한 뒤 적용해 주세요.' : '') +'</div>';
     if (isFix) html += '<div class="ai-actions"><button type="button" class="primary" data-ai-apply="1">이 제안 적용</button></div>';
-    html += '<div class="ai-note">저장 대기 · 원문·교정 제안·설명은 항목을 저장할 때 이력에 함께 보관돼요.</div>';
     html += '</div>';
     out.innerHTML = html;
     var applyBtn = out.querySelector('[data-ai-apply]');
@@ -4719,7 +4722,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         setRecordHistory(prefix, history);
       }
       applyBtn.disabled = true;
-      applyBtn.textContent = '적용했어요 ✓';
+      applyBtn.textContent = '적용 완료 ✓';
     });
   }
   function bindAiCheck(cat, prefix){
@@ -4741,7 +4744,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if (cat === 'expr' && !f.topic){ var topic = document.getElementById('add-expr-topic'); if (topic) f.topic = topic.value.trim(); }
       var token = uid(), model = state.aiModel;
       setRecordRequest(prefix, token);
-      out.innerHTML = '<div class="ai-note">AI가 문장과 학습 항목을 검토하고 있어요…</div>';
+      out.innerHTML = '<div class="ai-note">AI 검토 중…</div>';
       function live(){
         var guard = document.getElementById(prefix + '-aiRequest');
         if (!guard || guard.value !== token) return null;
@@ -4777,6 +4780,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   function closeSettings(){
     if(backupOperation||(groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)return;
     state.settingsOpen = false;
+    storageMeterOpen=false;
     closeModal('settings-overlay');
   }
   function renderSettings(){
@@ -4784,10 +4788,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (!body || !state.settingsOpen) return;
     body.innerHTML =
       '<div class="settings-section"><h3>테마 색</h3><div class="theme-row" id="theme-row"></div></div>' +
-      '<div class="settings-section"><h3>🤖 AI 검토 제안</h3>' + renderAiSettingsRow() +
-        '<div class="settings-help">나만의 문장 검토에 쓰는 Gemini API 키와 모델이에요.</div></div>' +
+      '<div class="settings-section"><h3>AI 설정</h3>' + renderAiSettingsRow() + '</div>' +
       '<div class="settings-section"><h3>데이터 백업</h3>' + renderBackupRow() +
-        '<div class="settings-help">학습 기록·복습 진도·AI 문제를 JSON 하나로 백업하고 복원해요. (Gemini API 키는 제외)</div></div>' +
+        '<div class="settings-help">학습 기록·AI 문제 포함 · API 키 제외</div></div>' +
       groupedSettingsHtml() + renderStorageMeter() +
       '<div class="settings-section"><h3>기타</h3><div class="direction-row" style="margin-top:0;">' +
         '<button type="button" id="logout-btn">로그아웃</button></div></div>';
@@ -4805,7 +4808,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     [['ai-bank-merge',false,false],['ai-bank-backup',false,true],['ai-bank-clean',true,false]].forEach(function(op){var el=$(op[0]);if(el)el.addEventListener('click',function(){mergeOldClozeBank(op[1],op[2]);});});
     var groupedBtn=$('grouped-migrate');if(groupedBtn)groupedBtn.addEventListener('click',startGroupedMigration);
     root.querySelectorAll('[data-grouped-retry]').forEach(function(btn){btn.addEventListener('click',function(){var g=groupedStore&&groupedStore.groups[btn.getAttribute('data-grouped-retry')];if(g)groupedQueue(g);});});
-    var measureBtn=$('storage-measure');if(measureBtn)measureBtn.addEventListener('click',measureStorage);
+    var measureBtn=$('storage-measure');if(measureBtn)measureBtn.addEventListener('click',toggleStorageMeter);
+    var refreshMeter=$('storage-refresh');if(refreshMeter)refreshMeter.addEventListener('click',measureStorage);
+    var collapseMeter=$('storage-collapse');if(collapseMeter)collapseMeter.addEventListener('click',toggleStorageMeter);
     var migrateBtn=$('kanji-migrate');if(migrateBtn)migrateBtn.addEventListener('click',startKanjiMigration);
     var checkOld=$('kanji-check-old');if(checkOld)checkOld.addEventListener('click',function(){checkKanjiLegacy(false);});
     var exportOld=$('kanji-export-old');if(exportOld)exportOld.addEventListener('click',function(){checkKanjiLegacy(true);});
@@ -5035,10 +5040,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     for (i = 0; i < 10; i++) rows += exprSetRowHtml();
     return '<form class="entry" id="expr-form">' +
       (msg ? '<div class="full save-msg">'+esc(msg)+'</div>' : '') +
-      '<div class="full entry-toolbar"><span>빈 세트는 건너뛰고 입력한 표현만 저장해요.</span><button type="submit" class="primary">입력한 표현 저장</button></div>' +
+      '<div class="full entry-toolbar"><button type="submit" class="primary">입력한 표현 저장</button></div>' +
       '<div class="full"><label for="add-expr-topic">주제</label>' +
-        '<input id="add-expr-topic" type="text" list="expr-topic-list" autocomplete="off" placeholder="예: 날씨, 여행 … (기존 주제를 고르면 거기에 이어서 추가돼요)">' + dl + '</div>' +
-      '<div class="full"><label>표현 세트 (표현 · 의미 · 예문 · 나만의 문장 · 모르는 단어)</label>' +
+        '<input id="add-expr-topic" type="text" list="expr-topic-list" autocomplete="off" placeholder="예: 날씨, 여행">' + dl + '</div>' +
+      '<div class="full"><label>표현 세트</label>' +
         '<div class="word-mini-list" id="add-expr-rows">' + rows + '</div>' +
         '<button type="button" class="ghost" id="add-expr-addrow">+ 표현 추가</button></div>' +
       '<div class="actions"><span class="entry-shortcut">Ctrl / ⌘ + Enter로 저장</span><button type="submit" class="primary">입력한 표현 저장</button></div></form>';
@@ -5095,11 +5100,11 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
           seen[e.dk] = true; return true;
         });
         if (!same.length){ st.className = 'uw-status'; st.innerHTML = '새 단어'; st.style.display = ''; return; }
-        var html = '✔ 이미 있어요 → ' + same.slice(0, 3).map(function(e){ return esc(fmt(e)); }).join(' / ');
+        var html = '✔ 기존 단어 · ' + same.slice(0, 3).map(function(e){ return esc(fmt(e)); }).join(' / ');
         if (same.length > 3) html += ' 외 ' + (same.length - 3) + '개';
-        if (!same.some(function(e){ return ewSameSense(w.meaning, e.meaning); })) html += ' <span class="diff">· 다른 뜻이라 새로 추가돼요</span>';
-        else if (text && ewCovered(text, w, pool)) html += ' · 저장할 땐 건너뛰어요';
-        else html += ' · 이 표현에는 따로 추가돼요';
+        if (!same.some(function(e){ return ewSameSense(w.meaning, e.meaning); })) html += ' <span class="diff">· 다른 뜻 추가</span>';
+        else if (text && ewCovered(text, w, pool)) html += ' · 중복 저장 제외';
+        else html += ' · 이 표현에 추가';
         st.className = 'uw-status has'; st.innerHTML = html; st.style.display = '';
       });
       // 표현 밑: 자동으로 연결되는 단어 (이 칸에 직접 적은 단어 제외)
@@ -5649,7 +5654,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var allItems = filteredSortedItems(cat);
     if (!allItems.length){
       var hasAny = data[cat].length > 0;
-      return '<div class="empty-note">'+(hasAny ? '조건에 맞는 항목이 없어요.' : '아직 추가된 '+CATS[cat].label+' 항목이 없어요.')+'</div>';
+      return '<div class="empty-note">'+(hasAny ? '일치하는 항목 없음' : '등록된 '+CATS[cat].label+' 없음')+'</div>';
     }
     var totalPages = Math.max(1, Math.ceil(allItems.length / PAGE_SIZE));
     if (state.page[cat] > totalPages) state.page[cat] = totalPages;
@@ -5759,8 +5764,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         });
         results.innerHTML = matches.slice(0,15).map(function(x){
           return '<button type="button" class="compare-result" data-compare-add="'+esc(x.id)+'"><span><b>'+esc(x[TITLE_KEY[cat]])+'</b><small>'+esc(x.meaning || x.reading || '')+'</small></span><span>연결 +</span></button>';
-        }).join('') + (matches.length > 15 ? '<p class="record-help">검색어를 더 입력해 결과를 좁혀 주세요.</p>' : '') +
-          (!matches.length ? '<p class="record-help">연결할 수 있는 항목이 없어요.</p>' : '');
+        }).join('') + (matches.length > 15 ? '<p class="record-help">검색어를 추가해 범위 좁히기</p>' : '') +
+          (!matches.length ? '<p class="record-help">연결 가능한 항목 없음</p>' : '');
       }
       search.addEventListener('input',updateResults);
       section.addEventListener('click',function(e){
@@ -6079,7 +6084,7 @@ state.editMode[it.id] = false; refreshListOnly(cat);
     gsResults = globalSearch(term);
     var shown = gsResults.slice(0, 40);
     var html = shown.map(function(r, i){ return gsRowHtml(r, 'data-gs="' + i + '"', tl); }).join('');
-    if (!html) html = '<div class="gs-empty">검색 결과가 없어요.</div>';
+    if (!html) html = '<div class="gs-empty">검색 결과 없음</div>';
     else html += '<div class="gs-more" id="gs-open-full">🔎 전체 검색 결과 보기 (' + gsResults.length + '개' +
       (gsResults.length > shown.length ? ' 중 ' + shown.length + '개만 표시 중' : '') + ')</div>';
     box.innerHTML = html;
@@ -6123,8 +6128,8 @@ state.editMode[it.id] = false; refreshListOnly(cat);
     gsf.list = (gsf.tab === 'all') ? results : results.filter(function(r){ return r.cat === gsf.tab; });
     var shown = gsf.list.slice(0, gsf.limit);
     var html = shown.map(function(r, i){ return gsRowHtml(r, 'data-gsf="' + i + '"', tl); }).join('');
-    if (!tl) html = '<div class="gs-empty">검색어를 입력해 주세요.</div>';
-    else if (!html) html = '<div class="gs-empty">검색 결과가 없어요.</div>';
+    if (!tl) html = '<div class="gs-empty">검색어 입력</div>';
+    else if (!html) html = '<div class="gs-empty">검색 결과 없음</div>';
     listEl.innerHTML = html;
     if (gsf.list.length > shown.length){
       listEl.insertAdjacentHTML('beforeend', '<button type="button" class="gsf-more-btn" id="gsf-more">더 보기 (' + shown.length + ' / ' + gsf.list.length + ')</button>');
@@ -6397,11 +6402,11 @@ function warnHtml(w){
   var TIP_MAP_HELP = '줄마다 하나: 구 → {b|ぐ}{g|(具)}\n# ㄱ  ← 묶음 이름 (선택)\n등  ← 맨 끝에 "등" 표시';
   function tipEditHtml(){
     var d = state.tipDraft;
-    var bar = '<div class="tip-ed-bar"><span class="tip-ed-hint">글자를 선택하고 누르세요:</span>' +
+    var bar = '<div class="tip-ed-bar"><span class="tip-ed-hint">선택한 글자 서식</span>' +
       [['b','굵게','Ctrl+B'],['r','빨강','Ctrl+R'],['h','형광펜','Ctrl+E'],['g','회색','Ctrl+G'],['u','밑줄','Ctrl+U']].map(function(f){
         return '<button type="button" class="tip-mini tip-fmt-' + f[0] + '" data-fmt="' + f[0] + '">' + f[1] + (f[2] ? ' <small>' + f[2] + '</small>' : '') + '</button>';
       }).join('') + '</div>' +
-      '<div class="tip-ed-hint2">화살표는 <b>-&gt;</b> 로 쳐도 → 로 바뀌어요. 블록 번호(1, 2, 3…)는 자동이에요.</div>';
+      '<div class="tip-ed-hint2">화살표: <b>-&gt;</b> → 자동 변환 · 블록 번호 자동</div>';
     var typeOpts = '<option value="">＋ 아래에 추가…</option>' + Object.keys(TIP_TYPES).map(function(k){ return '<option value="' + k + '">' + TIP_TYPES[k] + '</option>'; }).join('');
     var blocks = d.map(function(b, i){
       var head = '<div class="tip-ed-head"><span class="tip-ed-type">' + TIP_TYPES[b.t] + '</span><span class="tip-ed-spacer"></span>' +
