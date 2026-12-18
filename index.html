@@ -1225,7 +1225,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   document.addEventListener('input', markEntryDirty);
   document.addEventListener('change', markEntryDirty);
   window.addEventListener('beforeunload', function(e){
-    if (hasDirtyEntry(document) || pendingSaves || clozeBankBusy || clozeCloudSaving || (kanjiStore&&kanjiStore.pending.size)){ e.preventDefault(); e.returnValue = ''; }
+    if (hasDirtyEntry(document) || groupedHasPending() || (groupedStore&&groupedStore.busy) || pendingSaves || clozeBankBusy || clozeCloudSaving || (kanjiStore&&kanjiStore.pending.size)){ e.preventDefault(); e.returnValue = ''; }
   });
   // Shared focus handling for settings, reference tips and full search.
   var modalStack = [], modalBackground = null;
@@ -1466,6 +1466,17 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     },function(e){s.blocked=true;loadedCategories.kanji=false;kanjiError(s,'한자 저장 구조를 확인하지 못했어요. 연결·Firestore 보안 규칙을 확인해 주세요.',e);});
   }
   function kanjiBatchChanges(s,entries){
+    if(groupedStore){
+      var root=groupedStore;
+      return firestore.runTransaction(async function(tx){
+        var marker=await tx.get(root.marker);
+        if(marker.exists||groupedStore!==root||root.busy)throw Error('저장 구조가 변경됐어요.');
+        entries.forEach(function(pair){
+          var ref=kanjiDoc(s.coll,s.manifest.generation,pair[0]);
+          if(pair[1]===null)tx.delete(ref);else tx.set(ref,pair[1]);
+        });
+      });
+    }
     var writer=firestore.batch();
     entries.forEach(function(pair){
       var ref=kanjiDoc(s.coll,s.manifest.generation,pair[0]);
@@ -1517,6 +1528,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         var expected=s.legacyCanonical, expectedExists=s.legacyExists;
         var written=await firestore.runTransaction(async function(tx){
           var marker=await tx.get(s.markerRef), old=await tx.get(s.legacyRef);
+          if(groupedStore&&(await tx.get(groupedStore.marker)).exists)throw Error('묶음 저장 구조로 전환했어요.');
+          if(!kanjiLive(s))throw Error('계정 또는 저장 구조가 변경됐어요.');
           if(marker.exists)throw Error('다른 기기에서 한자 저장 구조를 전환했어요. 새로고침 후 다시 저장해 주세요.');
           var raw=old.exists?old.data():{items:[]};
           if(old.exists!==expectedExists||kanjiCanonical(raw)!==expected){var e=Error('다른 기기에서 기존 한자 기록을 수정했어요.');e.legacyConflict=true;throw e;}
@@ -1685,12 +1698,22 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         var snap=await clozeReadWithTimeout(coll.doc(id).get({source:'server'}));
         if(!snap.exists)return meterRow(id,null,'문서 없음');
         var d=snap.data(),info=Array.isArray(d.items)?d.items.length.toLocaleString('ko-KR')+'개 항목':d.entries&&typeof d.entries==='object'?Object.keys(d.entries).length.toLocaleString('ko-KR')+'개 문제':'';
-        if(id==='kanji'&&kanjiStore&&kanjiStore.mode==='v2')info+=' · 이전 배열(보존 원본)';
+        if(groupedActive())info+=' · 이전 보존 원본';else if(id==='kanji'&&kanjiStore&&kanjiStore.mode==='v2')info+=' · 이전 배열(보존 원본)';
         return meterRow(id,fsDocumentSize(base+id,d),info);
       }catch(e){return meterRow(id,null,'읽기 실패 · 권한 또는 연결 확인');}
     }));
     if(owner!==fsUid||ticket!==storageMeterTicket)return;
-    if(kanjiStore&&kanjiStore.mode==='v2'&&loadedCategories.kanji){
+    if(groupedActive()){
+      try{await groupedReady('aiClozeBank');}catch(e){}
+      if(owner!==fsUid||ticket!==storageMeterTicket)return;
+      var combined=[];
+      rows.forEach(function(row){
+        combined.push(row);var g=groupedStore&&groupedStore.groups[row.name];
+        if(!g||!g.ready){combined.push(meterRow(row.name+' 묶음',null,'동기화 실패 · 연결·권한 확인'));return;}
+        var max=0;g.groups.forEach(function(d,id){max=Math.max(max,groupedBytes(owner,row.name,id,d));});
+        combined.push(meterRow(row.name+' 묶음 중 최대',max,g.meta.total+'개 항목 / '+g.groups.size+'묶음 · 서버 수신 자료 기준'));
+      });rows=combined;
+    }else if(kanjiStore&&kanjiStore.mode==='v2'&&loadedCategories.kanji){
       var max=0;
       kanjiStore.remote.forEach(function(r,id){max=Math.max(max,fsDocumentSize(base+kanjiPrefix(kanjiStore.manifest.generation)+kanjiKey(id),r));});
       rows.splice(1,0,meterRow('한자별 문서 중 최대',max,kanjiStore.remote.size.toLocaleString('ko-KR')+'개 동기화 · 현재 서버 수신 자료 기준'));
@@ -1699,7 +1722,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if(state.settingsOpen)renderSettings();
   }
   function renderStorageMeter(){
-    var html='<div class="settings-section"><h3>Firestore 문서 용량</h3><p class="settings-help">필요할 때만 서버 문서를 5개 확인해 공식 바이트 계산식으로 추정해요. 문서당 한도 1,024 KiB (1 MiB). 색인·네트워크 요금은 별도예요.</p><div class="direction-row"><button type="button" id="storage-measure"'+(storageMeterBusy?' disabled':'')+'>'+ (storageMeterBusy?'확인 중…':'문서 용량 확인')+'</button></div>';
+    var html='<div class="settings-section"><h3>Firestore 문서 용량</h3><p class="settings-help">필요할 때만 기존 서버 문서 5개를 확인하고, 묶음 저장 사용 시 각 분류의 가장 큰 묶음도 표시해요. 공식 바이트 계산식으로 추정합니다. 문서당 한도 1,024 KiB (1 MiB). 색인·네트워크 요금은 별도예요.</p><div class="direction-row"><button type="button" id="storage-measure"'+(storageMeterBusy?' disabled':'')+'>'+ (storageMeterBusy?'확인 중…':'문서 용량 확인')+'</button></div>';
     if(storageMeter){
       html+='<p class="record-help">확인 '+esc(storageMeter.at)+' · 실제 값에 근사한 계산</p><div class="storage-meter-rows">'+storageMeter.rows.map(function(r){
         var pct=r.bytes===null?null:r.bytes/FIRESTORE_DOCUMENT_MAX*100;
@@ -1711,17 +1734,461 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     return html+'</div>';
   }
 
-  function attachFirestore(userId){
-    fsUid = userId;
-    loadClozeMode();
-    loadedCategories = {}; pendingSaves = 0; failedSaves = {};
-    setSyncBadge('loading');
-    var coll = catCollection(userId);
+  // V3: each category owns an independent batches subcollection. The root manifest is
+  // the only cutover point; every source document remains intact during migration.
+  var GROUPED_MARKER='storageBatchesV3', GROUPED_MAX=50, GROUPED_SOFT_BYTES=768*1024;
+  var GROUPED_CATS=['kanji','vocab','grammar','expr','aiClozeBank'];
+  var groupedStore=null, legacyStoreUnsubs=[];
+  function groupedActive(){return !!groupedStore&&groupedStore.mode==='active';}
+  function groupedLive(s){return !!groupedStore&&groupedStore.owner===fsUid&&(!s||groupedStore.groups[s.cat]===s);}
+  function groupedColl(coll,cat){return coll.doc(cat).collection('batches');}
+  function groupedPrefix(gen){return 'g_'+gen+'_';}
+  function groupedMetaId(gen){return groupedPrefix(gen)+'meta';}
+  function groupedBatchId(gen,n){return groupedPrefix(gen)+'batch_'+String(n).padStart(8,'0');}
+  function groupedPath(owner,cat,id){return 'users/'+owner+'/categories/'+cat+'/batches/'+id;}
+  function groupedQuery(coll,gen){
+    var p=groupedPrefix(gen);
+    return coll.orderBy(firebase.firestore.FieldPath.documentId()).startAt(p).endBefore(p+'\uf8ff');
+  }
+  function groupedEqual(a,b){return a===b||kanjiCanonical(a)===kanjiCanonical(b);}
+  function groupedValidMarker(d){
+    return !!d&&d.version===3&&typeof d.generation==='string'&&/^[a-z0-9-]{8,100}$/.test(d.generation)&&d.categories&&GROUPED_CATS.every(function(c){return d.categories[c]&&Number.isSafeInteger(d.categories[c].count)&&d.categories[c].count>=0;});
+  }
+  function groupedMeta(gen,total,nextBatch,nextOrder,revision){
+    return {version:3,generation:gen,kind:'meta',total:total,nextBatch:nextBatch,nextOrder:nextOrder,revision:revision};
+  }
+  function groupedBatch(gen,rows){return {version:3,generation:gen,kind:'batch',rows:rows};}
+  function groupedValidateMeta(d,gen){
+    if(!d||d.version!==3||d.generation!==gen||d.kind!=='meta'||!['total','nextBatch','nextOrder','revision'].every(function(k){return Number.isSafeInteger(d[k])&&d[k]>=0;})||d.nextBatch<1)throw Error('묶음 저장 메타데이터가 올바르지 않아요.');
+    return d;
+  }
+  function groupedValidateRow(row,cat){
+    if(!row||typeof row.key!=='string'||!row.key.trim()||!Number.isSafeInteger(row.order)||row.order<0||!row.item||typeof row.item!=='object'||Array.isArray(row.item))throw Error('저장 항목 형식을 확인해 주세요.');
+    if(cat==='aiClozeBank'){if(!cleanClozeEntry(row.item))throw Error('기존 AI 문제 형식을 확인해 주세요.');}
+    else if(row.item.id!==row.key)throw Error('학습 항목 ID가 일치하지 않아요.');
+    return row;
+  }
+  function groupedBytes(owner,cat,id,doc){return fsDocumentSize(groupedPath(owner,cat,id),doc);}
+  function groupedFits(owner,cat,gen,rows){
+    if(rows.length>GROUPED_MAX)return false;
+    var bytes=groupedBytes(owner,cat,groupedBatchId(gen,12345678),groupedBatch(gen,rows));
+    // Keep headroom for indexing/metadata. A single unusually big item can use
+    // nearly the full service limit, but never truncate a record.
+    return bytes<=GROUPED_SOFT_BYTES||(rows.length===1&&bytes<FIRESTORE_DOCUMENT_MAX-4096);
+  }
+  function groupedPack(owner,cat,gen,rows){
+    var parts=[],part=[];
+    rows.forEach(function(row){
+      groupedValidateRow(row,cat);
+      if(!groupedFits(owner,cat,gen,[row]))throw Error(cat+' 항목 하나가 문서 용량 한도에 가까워 저장할 수 없어요. 원본은 변경하지 않았어요.');
+      if(part.length&&!groupedFits(owner,cat,gen,part.concat([row]))){parts.push(part);part=[];}
+      part.push(kanjiCopy(row));
+    });
+    if(part.length)parts.push(part);
+    return parts;
+  }
+  function groupedParseBatch(d,gen,cat){
+    if(!d||d.version!==3||d.generation!==gen||d.kind!=='batch'||!Array.isArray(d.rows)||d.rows.length>GROUPED_MAX)throw Error('묶음 문서 형식이 올바르지 않아요.');
+    d.rows.forEach(function(r){groupedValidateRow(r,cat);});return d;
+  }
+  function groupedIndex(groups,meta,gen){
+    var index=new Map(),orders=new Set(),maxOrder=-1,maxBatch=0,prefix=groupedPrefix(gen)+'batch_';
+    groups.forEach(function(doc,id){
+      if(id.indexOf(prefix)!==0||!/^\d{8,}$/.test(id.slice(prefix.length)))throw Error('묶음 문서 이름이 일치하지 않아요.');
+      var num=Number(id.slice(prefix.length));if(!Number.isSafeInteger(num)||num<1)throw Error('묶음 번호가 올바르지 않아요.');
+      maxBatch=Math.max(maxBatch,num);
+      doc.rows.forEach(function(row){
+        if(index.has(row.key)||orders.has(row.order))throw Error('중복 학습 항목 또는 순서가 발견됐어요.');
+        orders.add(row.order);maxOrder=Math.max(maxOrder,row.order);index.set(row.key,{id:id,row:row});
+      });
+    });
+    if(index.size!==meta.total||meta.nextBatch<=maxBatch||meta.nextOrder<=maxOrder)throw Error('묶음 개수·목록 검증이 일치하지 않아요. 쓰기를 중단했어요.');
+    return index;
+  }
+  function groupedParseSnapshot(snapshot,owner,cat,gen){
+    var meta=null,groups=new Map();
+    snapshot.docs.forEach(function(doc){
+      var d=doc.data();
+      if(doc.id===groupedMetaId(gen)){if(meta)throw Error('메타데이터 중복');meta=groupedValidateMeta(d,gen);}
+      else {groupedParseBatch(d,gen,cat);if(groupedBytes(owner,cat,doc.id,d)>=FIRESTORE_DOCUMENT_MAX)throw Error('묶음 용량 초과');groups.set(doc.id,d);}
+    });
+    if(!meta)throw Error('묶음 저장 메타데이터가 없어요.');
+    return {meta:meta,groups:groups,index:groupedIndex(groups,meta,gen)};
+  }
+  function groupedOrdered(index){return Array.from(index.values()).map(function(v){return v.row;}).sort(function(a,b){return a.order-b.order;});}
+  function groupedRender(cat){
+    if(cat==='aiClozeBank'){updateClozeSyncStatus();if(state.settingsOpen)renderSettings();return;}
+    refreshSyncBadge();ewLexReset();
+    if(state.settingsOpen)renderSettings();
+    if(state.activeTab==='review'&&state.reviewQueue)return;
+    if(state.activeTab===cat&&document.getElementById(cat+'-list-container')){renderTabs();refreshListOnly(cat);}
+    else renderAll();
+  }
+  function groupedView(s){
+    if(!groupedLive(s)||s.cat==='aiClozeBank')return;
+    var view=new Map();
+    s.index.forEach(function(v,k){view.set(k,v.row);});
+    s.pending.forEach(function(op,k){if(op.desired===null)view.delete(k);else view.set(k,{key:k,order:view.has(k)?view.get(k).order:op.tempOrder,item:op.desired});});
+    data[s.cat]=Array.from(view.values()).sort(function(a,b){return a.order-b.order||a.key.localeCompare(b.key);}).map(function(r){return kanjiCopy(r.item);});
+  }
+  function groupedApplySnapshot(s,snapshot){
+    if(!groupedLive(s))return false;
+    var parsed=groupedParseSnapshot(snapshot,s.owner,s.cat,s.gen);
+    if(s.meta&&parsed.meta.revision<s.meta.revision)return true;
+    s.meta=parsed.meta;s.groups=parsed.groups;s.index=parsed.index;s.ready=true;s.error='';
+    if(s.cat!=='aiClozeBank'){
+      loadedCategories[s.cat]=true;groupedView(s);
+      if(!s.pending.size)delete failedSaves[s.cat];
+    }
+    if(s.resolveReady){s.resolveReady(s);s.resolveReady=null;s.rejectReady=null;}
+    groupedRender(s.cat);return true;
+  }
+  function groupedError(s,e){
+    if(!groupedLive(s))return;
+    s.error=e&&e.message||'Firestore 묶음 읽기 실패';s.ready=false;
+    if(s.cat==='aiClozeBank'){clozeCloudError='AI 묶음 저장 접근 권한·연결을 확인해 주세요.';}
+    else {loadedCategories[s.cat]=false;failedSaves[s.cat]=true;}
+    if(s.rejectReady){s.rejectReady(e||Error(s.error));s.resolveReady=null;s.rejectReady=null;}
+    groupedRender(s.cat);
+  }
+  function groupedWatchCategory(cat){
+    var root=groupedStore;if(!root||root.mode!=='active')throw Error('묶음 저장 구조가 활성화되지 않았어요.');
+    if(root.groups[cat])return root.groups[cat];
+    var coll=groupedColl(root.coll,cat),s={owner:root.owner,cat:cat,gen:root.manifest.generation,coll:coll,groups:new Map(),index:new Map(),meta:null,pending:new Map(),chain:Promise.resolve(),ready:false,error:'',unsub:null};
+    root.groups[cat]=s;
+    s.readyPromise=new Promise(function(resolve,reject){s.resolveReady=resolve;s.rejectReady=reject;});
+    // Prevent an unhandled rejection when a learning category's listener fails before a button is used.
+    s.readyPromise.catch(function(){});
+    s.query=groupedQuery(coll,s.gen);
+    groupedStartListener(s);
+    return s;
+  }
+  function groupedStartListener(s){
+    if(s.unsub)s.unsub();
+    s.listenerFailed=false;
+    s.unsub=s.query.onSnapshot({includeMetadataChanges:true},function(snap){
+      if(!groupedLive(s)||!groupedActive())return;
+      if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
+      try{groupedApplySnapshot(s,snap);}catch(e){groupedError(s,e);}
+    },function(e){s.listenerFailed=true;groupedError(s,e);});
+  }
+  async function groupedReady(cat){
+    var s=groupedWatchCategory(cat);
+    if(s.ready)return s;
+    if(s.error){
+      var fresh=await clozeReadWithTimeout(s.query.get({source:'server'}));
+      if(!groupedApplySnapshot(s,fresh))throw Error('계정이 바뀌었어요.');
+      if(s.listenerFailed)groupedStartListener(s);
+      return s;
+    }
+    return clozeReadWithTimeout(s.readyPromise);
+  }
+  function groupedStop(){
+    if(!groupedStore)return;
+    if(groupedStore.unsub)groupedStore.unsub();
+    Object.values(groupedStore.groups).forEach(function(s){if(s.unsub)s.unsub();});
+    groupedStore=null;
+  }
+  function stopLegacyStores(){
+    legacyStoreUnsubs.forEach(function(u){u();});legacyStoreUnsubs=[];
+    kanjiStop(kanjiStore);kanjiStore=null;
+  }
+  function groupedActivate(root,manifest){
+    if(groupedStore!==root||root.owner!==fsUid)return;
+    if(root.mode==='active'&&root.manifest.generation===manifest.generation)return;
+    if(root.mode==='active'){root.mode='blocked';root.notice='다른 묶음 세대가 발견됐어요. 백업 후 새로고침해 주세요.';return;}
+    stopLegacyStores();root.mode='active';root.manifest=manifest;
+    resetClozeLookups();
+    Object.keys(CATS).forEach(function(cat){
+      loadedCategories[cat]=false;data[cat]=[];groupedWatchCategory(cat);
+    });
+    if(state.settingsOpen)renderSettings();refreshSyncBadge();
+  }
+  function groupedBlock(root,e){
+    if(groupedStore!==root)return;
+    root.mode='blocked';root.notice=e&&e.message||'저장 구조 확인 실패';
+    stopLegacyStores();
+    Object.keys(CATS).forEach(function(cat){loadedCategories[cat]=false;failedSaves[cat]=true;});
+    refreshSyncBadge();if(state.settingsOpen)renderSettings();
+  }
+  function attachGroupedStorage(coll,owner){
+    var root=groupedStore={owner:owner,coll:coll,mode:'checking',manifest:null,groups:{},notice:'',busy:false,unsub:null};
+    root.marker=coll.doc(GROUPED_MARKER);
+    root.unsub=root.marker.onSnapshot({includeMetadataChanges:true},function(snap){
+      if(groupedStore!==root||owner!==fsUid)return;
+      if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
+      if(snap.exists){var d=snap.data();if(!groupedValidMarker(d)){groupedBlock(root,Error('묶음 저장 표식 형식이 달라요. 원본으로 자동 복귀하지 않아요.'));return;}groupedActivate(root,d);}
+      else if(root.mode==='checking'){root.mode='legacy';attachLegacyCategoryStores(coll,owner);if(state.settingsOpen)renderSettings();}
+      else if(root.mode==='active')groupedBlock(root,Error('묶음 저장 표식이 사라졌어요. 저장을 중단했어요.'));
+    },function(e){groupedBlock(root,Error('저장 구조를 읽을 수 없어요. Firestore 규칙·연결을 확인해 주세요.'));});
+  }
+  function groupedHasPending(){return !!groupedStore&&Object.values(groupedStore.groups).some(function(s){return s.pending.size;});}
+  function groupedTransient(message){var e=Error(message);e.code='grouped-stale';return e;}
+  async function groupedApplyOps(s,ops,targetId){
+    var root=groupedStore,rev=s.meta.revision;
+    var result=await firestore.runTransaction(async function(tx){
+      if(!groupedLive(s)||!groupedActive()||root.busy)throw Error('저장 구조가 바뀌었어요.');
+      var metaRef=s.coll.doc(groupedMetaId(s.gen)),metaSnap=await tx.get(metaRef);
+      if(!metaSnap.exists)throw Error('묶음 메타데이터가 없어요.');
+      var meta=kanjiCopy(groupedValidateMeta(metaSnap.data(),s.gen));
+      // Meta and group documents are committed together. The revision check ensures a
+      // newly inserted key cannot accidentally be duplicated in a stale client view.
+      if(meta.revision!==rev)throw groupedTransient('다른 기기의 최신 변경을 동기화 중이에요.');
+      var oldRows=[];
+      if(targetId){
+        var original=await tx.get(s.coll.doc(targetId));
+        if(!original.exists)throw groupedTransient('묶음 문서를 다시 확인해 주세요.');
+        oldRows=groupedParseBatch(original.data(),s.gen,s.cat).rows.map(kanjiCopy);
+      }
+      var rows=new Map(oldRows.map(function(row){return [row.key,row];})),processed=new Map();
+      for(var i=0;i<ops.length;i++){
+        var op=ops[i],old=rows.get(op.key),actual=old?old.item:null,desired=op.desired;
+        var remoteInfo=s.index.get(op.key);
+        if(remoteInfo&&remoteInfo.id!==targetId)throw groupedTransient('항목의 묶음 위치가 변경됐어요.');
+        if(s.cat==='aiClozeBank'){
+          if(!desired)throw Error('AI 문제는 자동 삭제하지 않아요.');
+          if(actual){
+            var oldQ=cleanClozeEntry(actual),newQ=cleanClozeEntry(desired);
+            if(!oldQ||!newQ)throw Error('AI 문제 형식이 달라요.');
+            if(oldQ.at>newQ.at)desired=actual;
+            else if(oldQ.at===newQ.at&&!bankEntryEqual(actual,desired))throw Error('동일 시각 AI 문제가 서로 달라요. 원본을 보존했어요.');
+          }
+        }else if(!groupedEqual(actual,op.base)&&!groupedEqual(actual,desired)){
+          throw Error('다른 기기에서 같은 항목을 수정했어요. 현재 내용을 백업하고 새로고침해 주세요.');
+        }
+        if(desired===null){if(old){rows.delete(op.key);meta.total--;}}
+        else if(old)rows.set(op.key,{key:op.key,order:old.order,item:kanjiCopy(desired)});
+        else {rows.set(op.key,{key:op.key,order:meta.nextOrder++,item:kanjiCopy(desired)});meta.total++;}
+        processed.set(op.key,desired);
+      }
+      var packed=groupedPack(s.owner,s.cat,s.gen,Array.from(rows.values()).sort(function(a,b){return a.order-b.order;}));
+      if(!packed.length&&targetId)packed=[[]];
+      var changes=new Map();
+      for(var p=0;p<packed.length;p++){
+        var id=p===0&&targetId?targetId:groupedBatchId(s.gen,meta.nextBatch++);
+        if(!(p===0&&targetId)){
+          var check=await tx.get(s.coll.doc(id));if(check.exists)throw Error('새 묶음 번호가 이미 있어요. 데이터는 변경하지 않았어요.');
+        }
+        changes.set(id,groupedBatch(s.gen,packed[p]));
+      }
+      if(!groupedLive(s)||!groupedActive()||root.busy)throw Error('저장 작업을 중단했어요.');
+      meta.revision++;
+      changes.forEach(function(doc,id){tx.set(s.coll.doc(id),doc);});
+      tx.set(metaRef,meta);
+      return {meta:meta,changes:changes,processed:processed};
+    });
+    if(!groupedLive(s)||!groupedActive())throw Error('계정 또는 저장 구조가 바뀌었어요.');
+    if(!s.meta||s.meta.revision<=result.meta.revision){
+      result.changes.forEach(function(doc,id){s.groups.set(id,doc);});
+      s.meta=result.meta;s.index=groupedIndex(s.groups,s.meta,s.gen);
+    }
+    ops.forEach(function(op){
+      var current=s.pending.get(op.key);
+      if(current===op)s.pending.delete(op.key);
+      else if(current)current.base=kanjiCopy(result.processed.get(op.key));
+    });
+    groupedView(s);
+  }
+  async function groupedDrain(s){
+    var conflicts=0;
+    while(s.pending.size){
+      if(!groupedLive(s)||!groupedActive()||groupedStore.busy||!s.ready)throw Error('묶음 저장 연결을 확인해 주세요.');
+      var list=Array.from(s.pending.values()),first=list[0],loc=s.index.get(first.key),target=loc?loc.id:null;
+      var ops=list.filter(function(op){var where=s.index.get(op.key);return (where?where.id:null)===target;}).slice(0,GROUPED_MAX);
+      if(!target&&s.groups.size)target=Array.from(s.groups.keys()).sort(function(a,b){return Number(a.slice(-8))-Number(b.slice(-8));}).pop();
+      try{await groupedApplyOps(s,ops,target);conflicts=0;}
+      catch(e){
+        if(e&&e.code==='grouped-stale'&&conflicts++<3){
+          var snap=await clozeReadWithTimeout(s.query.get({source:'server'}));groupedApplySnapshot(s,snap);continue;
+        }
+        throw e;
+      }
+    }
+    return true;
+  }
+  function groupedQueue(s){
+    var isAI=s.cat==='aiClozeBank';
+    if(!isAI){pendingSaves++;refreshSyncBadge();}
+    var job=s.chain.catch(function(){}).then(async function(){if(!s.ready)await groupedReady(s.cat);return groupedDrain(s);});
+    s.chain=job;
+    return job.then(function(){
+      if(!groupedLive(s))return false;
+      if(!isAI){pendingSaves=Math.max(0,pendingSaves-1);delete failedSaves[s.cat];refreshSyncBadge();}
+      s.error='';if(state.settingsOpen)renderSettings();return true;
+    },function(e){
+      if(!groupedLive(s))return false;
+      s.error=e&&e.message||'묶음 저장 실패';
+      if(!isAI){pendingSaves=Math.max(0,pendingSaves-1);failedSaves[s.cat]=true;refreshSyncBadge();}
+      if(state.settingsOpen)renderSettings();
+      console.error('grouped storage save',s.cat,e);return false;
+    });
+  }
+  function groupedCapture(s,key,desired){
+    var prior=s.pending.get(key),remote=s.index.get(key),before=prior?prior.desired:remote?remote.row.item:null;
+    if(groupedEqual(before,desired))return;
+    s.pending.set(key,{key:key,base:kanjiCopy(prior?prior.base:remote?remote.row.item:null),desired:kanjiCopy(desired),tempOrder:prior?prior.tempOrder:remote?remote.row.order:s.meta.nextOrder+s.pending.size});
+  }
+  function pushGroupedCategory(cat,ids){
+    var s=groupedStore&&groupedStore.groups[cat];
+    if(!groupedActive()||groupedStore.busy||!s||!s.ready||!loadedCategories[cat]){failedSaves[cat]=true;refreshSyncBadge();return Promise.resolve(false);}
+    try{
+      var current=new Map();
+      data[cat].forEach(function(it){if(!it||typeof it.id!=='string'||!it.id.trim()||current.has(it.id))throw Error('학습 항목 ID가 중복 또는 누락됐어요.');current.set(it.id,it);});
+      var chosen=ids?Array.from(new Set(ids)):Array.from(new Set(Array.from(current.keys()).concat(Array.from(s.index.keys()),Array.from(s.pending.keys()))));
+      chosen.forEach(function(key){groupedCapture(s,key,current.get(key)||null);});
+    }catch(e){s.error=e.message;failedSaves[cat]=true;refreshSyncBadge();return Promise.resolve(false);}
+    return s.pending.size?groupedQueue(s):Promise.resolve(true);
+  }
+  async function groupedLookupAI(key){
+    var s=await groupedReady('aiClozeBank'),r=s.index.get(key);
+    return {entry:r?cleanClozeEntry(r.row.item):null,legacy:false};
+  }
+  async function groupedWriteAI(incoming){
+    var s=await groupedReady('aiClozeBank');
+    Object.keys(incoming).forEach(function(k){
+      var e=cleanClozeEntry(incoming[k]);if(!e)throw Error('AI 문제 형식 확인이 필요해요.');groupedCapture(s,k,e);
+    });
+    if(s.pending.size&&!await groupedQueue(s))throw Error(s.error||'AI 묶음 저장 실패');
+    var entries={};Object.keys(incoming).forEach(function(k){var r=s.index.get(k);if(r)Object.defineProperty(entries,k,{value:r.row.item,enumerable:true});});
+    return {entries:entries};
+  }
+  // Read all source records from the server without touching them. The prior V2 kanji
+  // layout is supported as well as the legacy arrays and both historical AI layouts.
+  async function groupedReadSources(root,includePending){
+    var coll=root.coll,legacyDocs={},rows={},priorKanji=null,oldAI=[];
+    var ids=['kanji','vocab','grammar','expr','aiClozeBank',KANJI_MANIFEST_ID];
+    for(var i=0;i<ids.length;i++){
+      var id=ids[i],snap=await clozeReadWithTimeout(coll.doc(id).get({source:'server'}));
+      legacyDocs[id]={exists:snap.exists,raw:snap.exists?snap.data():null};
+    }
+    for(var j=0;j<4;j++){
+      var cat=GROUPED_CATS[j],source=legacyDocs[cat],items=source.exists?source.raw&&source.raw.items:[];
+      if(cat==='kanji'&&legacyDocs[KANJI_MANIFEST_ID].exists){
+        var v2=legacyDocs[KANJI_MANIFEST_ID].raw;
+        if(!kanjiValidManifest(v2))throw Error('이전 한자 저장 구조를 확인할 수 없어요.');
+        var map=kanjiReadRows(await kanjiQuery(coll,v2.generation).get({source:'server'}),v2.generation);
+        priorKanji=Array.from(map.values()).sort(function(a,b){return a.order-b.order||a.item.id.localeCompare(b.item.id);});
+        items=priorKanji.map(function(r){return r.item;});
+      }
+      if(!Array.isArray(items))throw Error(cat+' 원본 배열 형식이 달라요.');
+      var seen=new Set();
+      rows[cat]=items.map(function(it,n){
+        if(!it||typeof it.id!=='string'||!it.id.trim()||seen.has(it.id))throw Error(cat+' 원본 항목 ID가 중복 또는 누락됐어요.');
+        seen.add(it.id);return {key:it.id,order:n,item:kanjiCopy(it)};
+      });
+    }
+    var sourceBank=legacyDocs.aiClozeBank;
+    var raw=sourceBank.exists?validBankPayload(sourceBank.raw):{version:1,entries:{}};
+    oldAI=await oldQuestionRows(coll);
+    var questions=new Map(),duplicate=0;
+    function consider(key,value){
+      var e=cleanClozeEntry(value);if(!e)throw Error('원본 AI 문제 형식이 달라요. 데이터는 유지했어요.');
+      var existing=questions.get(key);
+      if(existing&&!groupedEqual(existing,value))duplicate++;
+      if(!existing||e.at>cleanClozeEntry(existing).at)questions.set(key,kanjiCopy(value));
+    }
+    Object.keys(raw.entries).forEach(function(k){consider(k,raw.entries[k]);});
+    oldAI.forEach(function(r){var entry=Object.assign({},r.raw);delete entry.version;delete entry.key;consider(r.key,entry);});
+    if(includePending){Object.keys(clozePending).forEach(function(k){consider(k,clozePending[k]);});}
+    rows.aiClozeBank=Array.from(questions.entries()).map(function(pair,n){return {key:pair[0],order:n,item:pair[1]};});
+    return {legacyDocs:legacyDocs,priorKanji:priorKanji,oldAI:oldAI,rows:rows,duplicate:duplicate};
+  }
+  function groupedSourceFingerprint(src){return kanjiCanonical({legacyDocs:src.legacyDocs,priorKanji:src.priorKanji,oldAI:src.oldAI.map(function(r){return [r.id,r.raw];}).sort(function(a,b){return a[0].localeCompare(b[0]);})});}
+  async function performGroupedMigration(root){
+    function guard(){if(groupedStore!==root||root.owner!==fsUid||root.mode!=='legacy')throw Error('계정 또는 저장 구조가 변경됐어요.');}
+    function progress(msg){guard();root.notice=msg;if(state.settingsOpen)renderSettings();}
+    var marker=await root.marker.get({source:'server'});guard();
+    if(marker.exists)throw Error('이미 다른 기기에서 전환했어요.');
+    progress('기존 학습 데이터와 AI 문제를 확인하는 중…');
+    var source=await groupedReadSources(root,true);guard();
+    var gen=uid()+uid(),categories={};
+    for(var i=0;i<GROUPED_CATS.length;i++){
+      var cat=GROUPED_CATS[i],rows=source.rows[cat],c=groupedColl(root.coll,cat),parts=groupedPack(root.owner,cat,gen,rows);
+      var jobs=parts.map(function(part,n){return {id:groupedBatchId(gen,n+1),data:groupedBatch(gen,part)};});
+      jobs.push({id:groupedMetaId(gen),data:groupedMeta(gen,rows.length,parts.length+1,rows.length,0)});
+      progress(cat+' · '+rows.length+'개 항목을 '+parts.length+'개 묶음으로 복사 중…');
+      // Size-bounded batches avoid sending all large group docs in one request.
+      for(var offset=0;offset<jobs.length;offset+=8){
+        guard();var writer=firestore.batch();jobs.slice(offset,offset+8).forEach(function(job){writer.set(c.doc(job.id),job.data);});await writer.commit();
+      }
+      guard();var copied=groupedParseSnapshot(await groupedQuery(c,gen).get({source:'server'}),root.owner,cat,gen);
+      if(!groupedEqual(groupedOrdered(copied.index),rows)||copied.meta.total!==rows.length||copied.groups.size!==parts.length)throw Error(cat+' 복사 검증에 실패했어요. 원본을 유지했어요.');
+      categories[cat]={count:rows.length,batches:parts.length};
+      progress(cat+' · '+rows.length+'개 내용 검증 완료');
+    }
+    progress('모든 복사본 검증 완료. 기존 데이터의 변경 여부를 최종 확인 중…');
+    var again=await groupedReadSources(root,false);guard();
+    if(groupedSourceFingerprint(source)!==groupedSourceFingerprint(again))throw Error('다른 기기에서 기존 데이터를 변경했어요. 원본은 유지했고 전환하지 않았어요.');
+    var manifest={version:3,generation:gen,categories:categories,migratedAt:new Date().toISOString()};
+    await firestore.runTransaction(async function(tx){
+      guard();var active=await tx.get(root.marker);
+      if(active.exists)throw Error('다른 기기에서 먼저 전환했어요.');
+      for(var j=0;j<Object.keys(source.legacyDocs).length;j++){
+        var k=Object.keys(source.legacyDocs)[j],snap=await tx.get(root.coll.doc(k)),old=source.legacyDocs[k];
+        if(snap.exists!==old.exists||!groupedEqual(snap.exists?snap.data():null,old.raw))throw Error(k+' 원본이 변경됐어요. 전환하지 않았어요.');
+      }
+      // The new generation stays invisible until this single atomic cutover.
+      guard();tx.set(root.marker,manifest);
+    });
+    return {manifest:manifest,duplicate:source.duplicate};
+  }
+  async function startGroupedMigration(){
+    var root=groupedStore;
+    if(!root||root.mode!=='legacy'||root.busy)return false;
+    if(pendingSaves||Object.keys(failedSaves).length||Object.keys(CATS).some(function(c){return !loadedCategories[c];})||hasDirtyEntry(document)||state.reviewQueue||clozeCloudSaving||clozeBankBusy||state.clozeRequest||clozeLookup||storageMeterBusy){
+      alert('기록 저장·복습을 끝내고 모든 항목을 불러온 뒤 진행해 주세요.');return false;
+    }
+    clozeCacheForUser();
+    if(!confirm('기존 데이터 백업과 AI 문제 백업 파일을 저장했나요?\n\n다른 PC·모바일 학습장 탭을 모두 닫아 주세요. 기존 문서는 삭제하지 않고 모든 묶음을 복사·검증한 뒤 전환합니다. 전환 후에는 최신 파일만 사용해야 합니다.'))return false;
+    root.busy=true;pendingSaves++;refreshSyncBadge();renderSettings();
+    try{
+      var result=await performGroupedMigration(root);
+      if(groupedStore!==root)return false;
+      root.notice='전환 완료 · 5개 분류 '+GROUPED_CATS.reduce(function(n,c){return n+result.manifest.categories[c].count;},0).toLocaleString('ko-KR')+'개 기록 검증 · 기존 문서 보존'+(result.duplicate?' · AI 중복 '+result.duplicate+'건(최신 문제 사용, 구버전 원본 보존)':'');
+      groupedActivate(root,result.manifest);return true;
+    }catch(e){
+      if(groupedStore!==root)return false;
+      root.notice='전환 중단 · '+(e&&e.message||'연결 오류')+' 기존 문서는 삭제하지 않았어요.';
+      try{
+        var snap=await root.marker.get({source:'server'});
+        if(groupedStore===root&&snap.exists){if(groupedValidMarker(snap.data()))groupedActivate(root,snap.data());else groupedBlock(root,Error('저장 구조를 확인할 수 없어요.'));}
+      }catch(err){if(groupedStore===root)groupedBlock(root,Error('전환 결과를 확인하지 못했어요. 새로고침 후 확인해 주세요. 원본 문서는 보존했어요.'));}
+      return false;
+    }finally{
+      if(groupedStore===root){root.busy=false;pendingSaves=Math.max(0,pendingSaves-1);refreshSyncBadge();if(state.settingsOpen)renderSettings();if(groupedActive())flushClozeCloud();}
+    }
+  }
+  function groupedSettingsHtml(){
+    var root=groupedStore;if(!root)return '';
+    var html='<div class="settings-section"><h3>학습 데이터 저장 구조</h3><p class="settings-help">한자·단어·문법·표현·AI 문제 모두 하위 batches 컬렉션에 최대 50개씩 저장해요. 큰 문서는 용량에 맞춰 더 작게 나눕니다.</p>';
+    if(root.mode==='legacy')html+='<p class="record-help">기존 저장 방식 사용 중 · 원본은 삭제하지 않고 복사 및 검증 후 전환해요.</p><div class="direction-row"><button type="button" id="grouped-migrate"'+(root.busy?' disabled':'')+'>전체 묶음 저장으로 안전하게 전환</button></div>';
+    else if(root.mode==='active'){
+      html+='<p class="record-help"><b>묶음 저장 사용 중</b> · 기존 상위 문서는 보존 원본입니다.</p>';
+      GROUPED_CATS.forEach(function(cat){var s=root.groups[cat],label=CATS[cat]?CATS[cat].label:'AI 문제';if(!s&&cat==='aiClozeBank')html+='<p class="record-help">AI 문제 · 복습 또는 용량 확인 시 불러와요.</p>';if(s&&s.meta)html+='<p class="record-help">'+esc(label)+' · '+s.meta.total+'개 / '+s.groups.size+'묶음'+(s.pending.size?' · '+s.pending.size+'개 미저장':'')+'</p>';if(s&&s.pending.size&&cat!=='aiClozeBank')html+='<div class="direction-row"><button type="button" data-grouped-retry="'+cat+'">미저장 항목 재시도</button></div>';if(s&&s.error)html+='<p class="record-help">'+esc(s.error)+'</p>';});
+    }else html+='<p class="record-help">저장 구조를 확인하는 중이거나 연결에 문제가 있어요.</p>';
+    if(root.mode==='legacy'&&kanjiStore&&kanjiStore.pending.size)html+='<div class="direction-row"><button type="button" id="kanji-retry-save">미저장 한자 재시도</button></div>';
+    if(root.notice)html+='<p class="settings-help" role="status" aria-live="polite">'+esc(root.notice)+'</p>';
+    return html+'</div>';
+  }
+  async function exportGroupedAI(){
+    try{
+      var s=await groupedReady('aiClozeBank'),entries={};
+      groupedOrdered(s.index).forEach(function(r){Object.defineProperty(entries,r.key,{value:r.item,enumerable:true});});
+      var payload={app:'jp-study-note-ai-cloze',version:3,exportedAt:new Date().toISOString(),entries:entries,pending:clozePending};
+      var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='AI문제_묶음백업_'+todayStr()+'.json';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},1000);
+      clozeBankNotice='AI 문제 '+s.meta.total+'개 백업을 내려받았어요.';
+    }catch(e){clozeBankNotice='AI 문제 백업 실패 · '+(e&&e.message||'연결 확인');}
+    if(state.settingsOpen)renderSettings();
+  }
+
+  function attachLegacyCategoryStores(coll,userId){
     Object.keys(CATS).forEach(function(cat){
       if(cat==='kanji'){attachKanjiStorage(coll,userId);return;}
       var ref = coll.doc(cat);
       catRefs[cat] = ref;
-      var unsub = ref.onSnapshot(function(snap){
+      var unsub = ref.onSnapshot({includeMetadataChanges:true},function(snap){
+        if(!groupedStore||groupedStore.mode!=='legacy'||groupedStore.owner!==userId)return;
+        if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;
         var d = snap.exists ? snap.data() : null;
         data[cat] = (d && Array.isArray(d.items)) ? d.items : [];
         loadedCategories[cat] = true;
@@ -1741,8 +2208,16 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
           renderAll();
         }
       }, function(err){ console.error('snapshot error', cat, err); setSyncBadge('error'); });
-      unsubscribers.push(unsub);
+      legacyStoreUnsubs.push(unsub);
     });
+  }
+  function attachFirestore(userId){
+    fsUid = userId;
+    loadClozeMode();
+    loadedCategories = {}; pendingSaves = 0; failedSaves = {};
+    setSyncBadge('loading');
+    var coll = catCollection(userId);
+    attachGroupedStorage(coll,userId);
     settingsRef = coll.doc('settings');
     var unsubSettings = settingsRef.onSnapshot(function(snap){
       if (!snap.exists) return;
@@ -1780,7 +2255,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function detachFirestore(){
     storageMeterTicket++;storageMeter=null;storageMeterBusy=false;
-    kanjiStop(kanjiStore);kanjiStore=null;
+    groupedStop();stopLegacyStores();
     cancelClozeRequest(); stopClozeCloud();
     clozeCacheOwner = null; clozeCache = {}; clozePending = {};
     unsubscribers.forEach(function(u){ u(); });
@@ -1798,6 +2273,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function pushCategory(cat, kanjiIds){
     ewLexReset();
+    if(groupedActive())return pushGroupedCategory(cat,kanjiIds);
+    if(groupedStore&&(groupedStore.mode!=='legacy'||groupedStore.busy))return Promise.resolve(false);
     if(cat==='kanji')return pushKanjiCategory(kanjiIds);
     if (!catRefs[cat] || !loadedCategories[cat]){
       failedSaves[cat] = true; refreshSyncBadge();
@@ -1805,7 +2282,13 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     }
     var owner = fsUid;
     pendingSaves++; refreshSyncBadge();
-    return catRefs[cat].set({ items: data[cat] }).then(function(){
+    var ref=catRefs[cat],items=kanjiCopy(data[cat]),root=groupedStore;
+    var saving=root?firestore.runTransaction(async function(tx){
+      var marker=await tx.get(root.marker),old=await tx.get(ref);
+      if(marker.exists||groupedStore!==root||root.busy)throw Error('저장 구조가 변경됐어요.');
+      tx.set(ref,Object.assign({},old.exists?old.data():{},{items:items}));
+    }):ref.set({items:items});
+    return saving.then(function(){
       if (owner !== fsUid) return false;
       pendingSaves = Math.max(0, pendingSaves - 1); delete failedSaves[cat]; refreshSyncBadge();
       return true;
@@ -2198,7 +2681,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   function undoLastReview(){
     if (!state.reviewQueue || !state.reviewHistory.length || state.reviewAdvancing) return;
     var undoCard=state.reviewHistory[state.reviewHistory.length-1].cur;
-    if(undoCard&&(undoCard.kword||undoCard.cat==='kanji')&&!loadedCategories.kanji){alert('한자 기록을 다시 불러온 후 되돌려 주세요.');return;}
+    if(undoCard&&!loadedCategories[undoCard.kword?'kanji':undoCard.eword?'expr':undoCard.cat]){alert('기록을 다시 불러온 후 되돌려 주세요.');return;}
     cancelClozeRequest();
     var last = state.reviewHistory.pop();
     restoreSnapshot(last.snap);
@@ -2259,7 +2742,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (expectedSession !== undefined && (state.reviewSession !== expectedSession || state.reviewIdx !== expectedIndex)) return;
     if (state.reviewIdx >= state.reviewQueue.length) return;
     var card=state.reviewQueue[state.reviewIdx];
-    if((card.kword||card.cat==='kanji')&&!loadedCategories.kanji){alert('한자 기록을 다시 불러온 후 채점해 주세요.');return;}
+    if(!loadedCategories[card.kword?'kanji':card.eword?'expr':card.cat]){alert('기록을 다시 불러온 후 채점해 주세요.');return;}
     state.reviewAdvancing = true;
     try {
       applyReview(state.reviewQueue[state.reviewIdx], remembered);
@@ -2771,6 +3254,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     return {raw:raw,rows:rows,exists:bank.exists};
   }
   async function mergeOldClozeBank(cleanup,exportOnly){
+    if(groupedActive())return exportOnly?exportGroupedAI():false;
+    if(groupedStore&&(groupedStore.mode!=='legacy'||groupedStore.busy))return false;
     if(!fsUid||clozeBankBusy||clozeCloudSaving||state.clozeRequest||clozeLookup){alert('AI 문제 저장이나 복습이 끝나고 다시 시도해 주세요.');return false;}
     clozeCacheForUser();
     if(!exportOnly&&!confirm(cleanup?'검증된 개별 AI 문제 문서만 정리할까요?\n\n현재 문제 모음에 정답·해설·생성일이 동일한 문서만 삭제합니다. 다르거나 변경된 문서는 그대로 남깁니다. 다른 기기의 구버전 학습장을 먼저 닫아 주세요.':'기존 AI 문제를 aiClozeBank 문서 한 곳으로 합칠까요?\n\n원본 개별 문서는 자동 삭제하지 않아요. 문제가 1MiB에 들어가지 않으면 합치기를 중단합니다. 다른 기기의 구버전 학습장을 먼저 닫아 주세요.'))return false;
@@ -2792,7 +3277,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         for(var offset=0;offset<snapshot.rows.length;offset+=30){
           guard();var batch=snapshot.rows.slice(offset,offset+30);
           var n=await firestore.runTransaction(async function(tx){
-            guard();var b=await tx.get(ref);
+            guard();if(groupedStore&&(await tx.get(groupedStore.marker)).exists)throw Error('묶음 저장으로 전환했어요.');var b=await tx.get(ref);
             if(!b.exists)throw Error('AI 문제 모음이 없어요. 먼저 합쳐 주세요.');
             var bank=clozeBankFromSnap(b),reads=[];
             if(!bank.consolidatedAt)throw Error('먼저 기존 개별 문제를 합쳐 주세요.');
@@ -2817,7 +3302,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       snapshot.rows.forEach(function(row){setBankEntry(merged,row.key,newestClozeEntry(merged[row.key],row.entry));});
       notice('개별 문제 '+snapshot.rows.length+'개를 저장 전 검증하는 중…');
       var result=await firestore.runTransaction(async function(tx){
-        guard();var b=await tx.get(ref),next=mergedBank(clozeBankFromSnap(b),merged,true,owner);
+        guard();if(groupedStore&&(await tx.get(groupedStore.marker)).exists)throw Error('묶음 저장으로 전환했어요.');var b=await tx.get(ref),next=mergedBank(clozeBankFromSnap(b),merged,true,owner);
         guard();tx.set(ref,next);return next;
       });guard();
       // Read back the committed document; verify every migrated key has an equal/newer canonical record.
@@ -2830,10 +3315,11 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     finally{if(owner===fsUid&&ticket===clozeBankOpTicket){clozeBankBusy=false;if(state.settingsOpen)renderSettings();}}
   }
   function renderAiBankSettings(){
+    if(groupedActive())return '<div class="settings-section"><h3>AI 문제 모음</h3><p class="settings-help">AI 문제도 최대 50개씩 나눠서 동기화해요. 기존 문제 문서는 보존합니다.</p><div class="direction-row"><button type="button" id="ai-bank-backup">AI 문제 백업</button></div>'+(clozeBankNotice?'<p class="record-help">'+esc(clozeBankNotice)+'</p>':'')+'</div>';
     return '<div class="settings-section"><h3>AI 문제 모음</h3><p class="settings-help">새 AI 빈칸 문제는 aiClozeBank 문서 하나에 저장해요. 문서 크기 제한 1MiB를 넘길 경우 기존 문제는 유지하고 저장 오류를 표시해요.</p>'+
-      '<div class="direction-row"><button type="button" id="ai-bank-merge"'+(clozeBankBusy?' disabled':'')+'>기존 개별 문제 합치기</button><button type="button" id="ai-bank-backup"'+(clozeBankBusy?' disabled':'')+'>AI 문제 백업</button><button type="button" id="ai-bank-clean"'+(clozeBankBusy?' disabled':'')+'>검증된 개별 문서 정리</button></div>'+
+      '<div class="direction-row"><button type="button" id="ai-bank-backup"'+(clozeBankBusy?' disabled':'')+'>AI 문제 백업</button></div>'+
       (clozeBankNotice?'<p class="record-help" role="status" aria-live="polite">'+esc(clozeBankNotice)+'</p>':'')+
-      '<p class="settings-help">먼저 AI 문제를 JSON으로 백업할 수 있어요(복구용 원본 자료). 합친 뒤 정리하면 내용이 완전히 일치한 개별 문서만 삭제돼요. 다른 내용은 그대로 보존합니다.</p></div>';
+      '<p class="settings-help">전환 전에 AI 문제를 JSON으로 백업할 수 있어요. 기존 개별 문서와 문제 모음은 전환 후에도 보존됩니다.</p></div>';
   }
 
   function clozeLegacyBank(collection){
@@ -2845,6 +3331,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     return clozeLegacyPromise;
   }
   function lookupClozeEntry(key,collection){
+    if(groupedActive())return groupedLookupAI(key);
+    if(groupedStore&&groupedStore.mode!=='legacy')return Promise.reject(Error('저장 구조 확인 중이에요.'));
     return clozeLegacyBank(collection).then(function(bank){
       var stored=cleanClozeEntry(bank.entries[key]);
       if(bank.consolidatedAt)return {entry:stored,legacy:false};
@@ -2924,7 +3412,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     });
   }
   function flushClozeCloud(){
-    if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving||clozeBankBusy)return;
+    if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving||clozeBankBusy||(groupedStore&&(groupedStore.busy||!['legacy','active'].includes(groupedStore.mode))))return;
     ensureClozeCloud();
     if(!clozeCloudRef||clozeCloudSaving)return;
     var owner=fsUid,epoch=clozeCloudEpoch,collection=clozeCloudRef,batch={};
@@ -2933,14 +3421,15 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     clozeCloudSaving=true;clozeCloudError='';updateClozeSyncStatus();
     var incoming={};
     Object.keys(batch).forEach(function(key){Object.defineProperty(incoming,key,{value:batch[key],enumerable:true});});
-    firestore.runTransaction(async function(tx){
+    (groupedActive()?groupedWriteAI(incoming):firestore.runTransaction(async function(tx){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)throw Error('account-changed');
+      if(groupedStore&&(await tx.get(groupedStore.marker)).exists)throw Error('묶음 저장 구조로 전환했어요.');
       var snap=await tx.get(ref),next=mergedBank(clozeBankFromSnap(snap),incoming,false,owner);
       if(owner!==fsUid||epoch!==clozeCloudEpoch)throw Error('account-changed');
       tx.set(ref,next);return next;
-    }).then(function(next){
+    })).then(function(next){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
-      clozeLegacyPromise=Promise.resolve(next);
+      if(!groupedActive())clozeLegacyPromise=Promise.resolve(next);
       Object.keys(batch).forEach(function(k){
         if(clozePending[k]===batch[k]){
           delete clozePending[k];
@@ -4100,7 +4589,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     openModal('settings-overlay', 'settings-close');
   }
   function closeSettings(){
-    if((kanjiStore&&kanjiStore.migrating)||clozeBankBusy)return;
+    if((groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)return;
     state.settingsOpen = false;
     closeModal('settings-overlay');
   }
@@ -4113,21 +4602,23 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<div class="settings-help">나만의 문장 검토에 쓰는 Gemini API 키와 모델이에요.</div></div>' +
       '<div class="settings-section"><h3>데이터 백업</h3>' + renderBackupRow() +
         '<div class="settings-help">내보내기로 받은 JSON 파일을 불러오기로 다시 가져올 수 있어요. (AI 키는 백업에 포함되지 않아요)</div></div>' +
-      renderKanjiStorageSettings() + renderAiBankSettings() + renderStorageMeter() +
+      groupedSettingsHtml() + renderAiBankSettings() + renderStorageMeter() +
       '<div class="settings-section"><h3>기타</h3><div class="direction-row" style="margin-top:0;">' +
         '<button type="button" id="logout-btn">로그아웃</button></div></div>';
     renderThemeRow();
     bindSettings(body);
-    if((kanjiStore&&kanjiStore.migrating)||clozeBankBusy)body.querySelectorAll('button,input,select').forEach(function(el){el.disabled=true;});
+    if((groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)body.querySelectorAll('button,input,select').forEach(function(el){el.disabled=true;});
   }
   function bindSettings(root){
     function $(id){ return root.querySelector('#' + id); }
     var logoutBtn = $('logout-btn');
     if (logoutBtn) logoutBtn.addEventListener('click', function(){
-      if(clozeBankBusy||clozeCloudSaving||(kanjiStore&&(kanjiStore.migrating||kanjiStore.pending.size||pendingSaves))){alert('변경 사항 저장이 끝난 뒤 로그아웃해 주세요.');return;}
+      if(groupedHasPending()||(groupedStore&&groupedStore.busy)||pendingSaves||clozeBankBusy||clozeCloudSaving||(kanjiStore&&(kanjiStore.migrating||kanjiStore.pending.size||pendingSaves))){alert('변경 사항 저장이 끝난 뒤 로그아웃해 주세요.');return;}
       closeSettings(); auth.signOut();
     });
     [['ai-bank-merge',false,false],['ai-bank-backup',false,true],['ai-bank-clean',true,false]].forEach(function(op){var el=$(op[0]);if(el)el.addEventListener('click',function(){mergeOldClozeBank(op[1],op[2]);});});
+    var groupedBtn=$('grouped-migrate');if(groupedBtn)groupedBtn.addEventListener('click',startGroupedMigration);
+    root.querySelectorAll('[data-grouped-retry]').forEach(function(btn){btn.addEventListener('click',function(){var g=groupedStore&&groupedStore.groups[btn.getAttribute('data-grouped-retry')];if(g)groupedQueue(g);});});
     var measureBtn=$('storage-measure');if(measureBtn)measureBtn.addEventListener('click',measureStorage);
     var migrateBtn=$('kanji-migrate');if(migrateBtn)migrateBtn.addEventListener('click',startKanjiMigration);
     var checkOld=$('kanji-check-old');if(checkOld)checkOld.addEventListener('click',function(){checkKanjiLegacy(false);});
