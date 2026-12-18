@@ -914,7 +914,7 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   <header class="top">
     <div class="title-row">
       <h1>일본어 학습 노트</h1>
-      <span class="stamp">帳</span>
+      <span class="stamp">흠쌤</span>
     </div>
     <div class="badge-row"><span class="sync-badge" id="sync-badge" role="status" aria-live="polite" title="변경 내용을 계정에 저장해요.">기록 불러오는 중…</span><span class="sync-badge" id="streak-badge"></span></div>
     <div class="header-tools"><button type="button" class="header-search" id="search-all-btn" aria-haspopup="dialog">전체 검색</button><button type="button" class="settings-gear" id="settings-btn" title="설정" aria-label="설정" aria-haspopup="dialog">⚙</button></div>
@@ -1225,7 +1225,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   document.addEventListener('input', markEntryDirty);
   document.addEventListener('change', markEntryDirty);
   window.addEventListener('beforeunload', function(e){
-    if (hasDirtyEntry(document) || groupedHasPending() || (groupedStore&&groupedStore.busy) || pendingSaves || clozeBankBusy || clozeCloudSaving || (kanjiStore&&kanjiStore.pending.size)){ e.preventDefault(); e.returnValue = ''; }
+    if (hasDirtyEntry(document) || backupOperation || groupedHasPending() || (groupedStore&&groupedStore.busy) || pendingSaves || clozeBankBusy || clozeCloudSaving || (kanjiStore&&kanjiStore.pending.size)){ e.preventDefault(); e.returnValue = ''; }
   });
   // Shared focus handling for settings, reference tips and full search.
   var modalStack = [], modalBackground = null;
@@ -1835,7 +1835,9 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if(!groupedLive(s))return false;
     var parsed=groupedParseSnapshot(snapshot,s.owner,s.cat,s.gen);
     if(s.meta&&parsed.meta.revision<s.meta.revision)return true;
+    var aiChanged=s.cat==='aiClozeBank'&&s.meta&&s.meta.revision!==parsed.meta.revision;
     s.meta=parsed.meta;s.groups=parsed.groups;s.index=parsed.index;s.ready=true;s.error='';
+    if(aiChanged){clozeChecked={};clozeLookupErrors={};}
     if(s.cat!=='aiClozeBank'){
       loadedCategories[s.cat]=true;groupedView(s);
       if(!s.pending.size)delete failedSaves[s.cat];
@@ -1945,7 +1947,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         var op=ops[i],old=rows.get(op.key),actual=old?old.item:null,desired=op.desired;
         var remoteInfo=s.index.get(op.key);
         if(remoteInfo&&remoteInfo.id!==targetId)throw groupedTransient('항목의 묶음 위치가 변경됐어요.');
-        if(s.cat==='aiClozeBank'){
+        if(s.cat==='aiClozeBank'&&!op.restore){
           if(!desired)throw Error('AI 문제는 자동 삭제하지 않아요.');
           if(actual){
             var oldQ=cleanClozeEntry(actual),newQ=cleanClozeEntry(desired);
@@ -2134,12 +2136,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   async function startGroupedMigration(){
     var root=groupedStore;
-    if(!root||root.mode!=='legacy'||root.busy)return false;
+    if(!root||root.mode!=='legacy'||root.busy||backupOperation)return false;
     if(pendingSaves||Object.keys(failedSaves).length||Object.keys(CATS).some(function(c){return !loadedCategories[c];})||hasDirtyEntry(document)||state.reviewQueue||clozeCloudSaving||clozeBankBusy||state.clozeRequest||clozeLookup||storageMeterBusy){
       alert('기록 저장·복습을 끝내고 모든 항목을 불러온 뒤 진행해 주세요.');return false;
     }
     clozeCacheForUser();
-    if(!confirm('기존 데이터 백업과 AI 문제 백업 파일을 저장했나요?\n\n다른 PC·모바일 학습장 탭을 모두 닫아 주세요. 기존 문서는 삭제하지 않고 모든 묶음을 복사·검증한 뒤 전환합니다. 전환 후에는 최신 파일만 사용해야 합니다.'))return false;
+    if(!confirm('학습 기록과 AI 문제가 포함된 전체 JSON 백업을 저장했나요?\n\n다른 PC·모바일 학습장 탭을 모두 닫아 주세요. 기존 문서는 삭제하지 않고 모든 묶음을 복사·검증한 뒤 전환합니다. 전환 후에는 최신 파일만 사용해야 합니다.'))return false;
     root.busy=true;pendingSaves++;refreshSyncBadge();renderSettings();
     try{
       var result=await performGroupedMigration(root);
@@ -2164,7 +2166,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if(root.mode==='legacy')html+='<p class="record-help">기존 저장 방식 사용 중 · 원본은 삭제하지 않고 복사 및 검증 후 전환해요.</p><div class="direction-row"><button type="button" id="grouped-migrate"'+(root.busy?' disabled':'')+'>전체 묶음 저장으로 안전하게 전환</button></div>';
     else if(root.mode==='active'){
       html+='<p class="record-help"><b>묶음 저장 사용 중</b> · 기존 상위 문서는 보존 원본입니다.</p>';
-      GROUPED_CATS.forEach(function(cat){var s=root.groups[cat],label=CATS[cat]?CATS[cat].label:'AI 문제';if(!s&&cat==='aiClozeBank')html+='<p class="record-help">AI 문제 · 복습 또는 용량 확인 시 불러와요.</p>';if(s&&s.meta)html+='<p class="record-help">'+esc(label)+' · '+s.meta.total+'개 / '+s.groups.size+'묶음'+(s.pending.size?' · '+s.pending.size+'개 미저장':'')+'</p>';if(s&&s.pending.size&&cat!=='aiClozeBank')html+='<div class="direction-row"><button type="button" data-grouped-retry="'+cat+'">미저장 항목 재시도</button></div>';if(s&&s.error)html+='<p class="record-help">'+esc(s.error)+'</p>';});
+      GROUPED_CATS.forEach(function(cat){var s=root.groups[cat],label=CATS[cat]?CATS[cat].label:'AI 문제';if(!s&&cat==='aiClozeBank')html+='<p class="record-help">AI 문제 · 복습, 백업 또는 용량 확인 시 불러와요.</p>';if(s&&s.meta)html+='<p class="record-help">'+esc(label)+' · '+s.meta.total+'개 / '+s.groups.size+'묶음'+(s.pending.size?' · '+s.pending.size+'개 미저장':'')+'</p>';if(s&&s.pending.size)html+='<div class="direction-row"><button type="button" data-grouped-retry="'+cat+'">미저장 항목 재시도</button></div>';if(s&&s.error)html+='<p class="record-help">'+esc(s.error)+'</p>';});
     }else html+='<p class="record-help">저장 구조를 확인하는 중이거나 연결에 문제가 있어요.</p>';
     if(root.mode==='legacy'&&kanjiStore&&kanjiStore.pending.size)html+='<div class="direction-row"><button type="button" id="kanji-retry-save">미저장 한자 재시도</button></div>';
     if(root.notice)html+='<p class="settings-help" role="status" aria-live="polite">'+esc(root.notice)+'</p>';
@@ -2254,7 +2256,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     refreshSyncBadge();
   }
   function detachFirestore(){
-    storageMeterTicket++;storageMeter=null;storageMeterBusy=false;
+    storageMeterTicket++;storageMeter=null;storageMeterBusy=false;backupOperation=null;backupNotice='';state.pendingImport=null;
     groupedStop();stopLegacyStores();
     cancelClozeRequest(); stopClozeCloud();
     clozeCacheOwner = null; clozeCache = {}; clozePending = {};
@@ -2752,26 +2754,112 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     } finally { state.reviewAdvancing = false; }
   }
 
-  // ---- Versioned backups include learning metadata and per-goal progress. ----
+  // ---- One JSON file for the four learning categories, settings and all stored AI questions. ----
+  var backupOperation=null,backupNotice='';
   function backupSettings(){
     return { theme:state.theme, streak:state.streak, dailyCap:state.dailyCap,
       autoSpeak:!!state.autoSpeak, reviewGoal:state.reviewGoal || 'meaning',
       aiModel:state.aiModel, tipBlocks:Array.isArray(state.tipBlocks) ? state.tipBlocks : null };
   }
+  // Legacy recovery helper (used by the historical kanji recovery control).
   function buildBackupPayload(){
-    return JSON.parse(JSON.stringify({ app:'jp-study-note', version:2,
-      exportedAt:new Date().toISOString(), data:data, settings:backupSettings() }));
+    return JSON.parse(JSON.stringify({app:'jp-study-note',version:2,exportedAt:new Date().toISOString(),data:data,settings:backupSettings()}));
   }
-  function exportBackup(){
-    if (Object.keys(CATS).some(function(c){ return !loadedCategories[c]; })){
-      alert('모든 기록을 불러온 뒤 백업해 주세요.'); return false;
+  function backupGuard(op){
+    if(!op||backupOperation!==op||op.owner!==fsUid||op.root!==groupedStore||
+       (op.root&&(op.root.mode!==op.mode||op.root.busy)))throw Error('계정 또는 저장 구조가 변경됐어요. 작업을 중단했어요.');
+  }
+  function backupProgress(op,msg){
+    backupGuard(op);backupNotice=msg;if(state.settingsOpen)renderSettings();
+  }
+  function backupAllowed(){
+    if(!fsUid||backupOperation||pendingSaves||clozeCloudSaving||clozeBankBusy||state.clozeRequest||clozeLookup||
+      (groupedStore&&(groupedStore.busy||!['legacy','active'].includes(groupedStore.mode)))||
+      (kanjiStore&&kanjiStore.migrating))return false;
+    return !Object.keys(CATS).some(function(c){return !loadedCategories[c];});
+  }
+  function backupAIKey(key){
+    if(typeof key!=='string'||!key.trim()||['__proto__','prototype','constructor'].includes(key))throw Error('AI 문제 ID 형식을 확인해 주세요.');
+    return key;
+  }
+  function backupAIEntry(entry){
+    if(!entry||typeof entry!=='object'||Array.isArray(entry)||!cleanClozeEntry(entry))throw Error('AI 문제 내용 또는 정답 형식이 올바르지 않아요.');
+    return kanjiCopy(entry);
+  }
+  function backupChooseAI(map,key,entry){
+    backupAIKey(key);var e=backupAIEntry(entry),old=map.get(key);
+    if(old&&cleanClozeEntry(old).at===cleanClozeEntry(e).at&&!bankEntryEqual(old,e))throw Error('같은 ID와 생성 시각에 다른 AI 문제가 있어요. 원본을 그대로 보존했어요.');
+    if(!old||cleanClozeEntry(e).at>cleanClozeEntry(old).at)map.set(key,e);
+  }
+  function backupAIArray(map){return Array.from(map,function(pair){return {key:pair[0],entry:pair[1]};});}
+  function backupLoadEntries(array){
+    if(!Array.isArray(array))throw Error('AI 문제 목록이 누락되었거나 형식이 달라요.');
+    var out=new Map();
+    array.forEach(function(row){
+      if(!row||typeof row!=='object'||Array.isArray(row))throw Error('AI 문제 항목 형식이 달라요.');
+      var key=backupAIKey(row.key);
+      if(out.has(key))throw Error('백업에 중복된 AI 문제 ID가 있어요.');
+      out.set(key,backupAIEntry(row.entry));
+    });return out;
+  }
+  async function collectUnifiedBackup(op){
+    backupProgress(op,'서버의 최신 학습 기록과 AI 문제를 확인하는 중…');
+    clozeCacheForUser();
+    var questions=new Map(),root=op.root;
+    if(groupedActive()){
+      // Read the active generation, never the frozen parent arrays. Read all five
+      // categories before creating a file, so a failed AI read cannot create a partial backup.
+      var snapshots=await Promise.all(GROUPED_CATS.map(async function(cat){
+        var s=groupedWatchCategory(cat),snap=await clozeReadWithTimeout(s.query.get({source:'server'}));
+        groupedParseSnapshot(snap,s.owner,s.cat,s.gen);
+        return {s:s,snap:snap};
+      }));
+      backupGuard(op);
+      snapshots.forEach(function(pair){
+        if(!groupedApplySnapshot(pair.s,pair.snap))throw Error('저장 구조가 변경됐어요.');
+        if(pair.s.listenerFailed)groupedStartListener(pair.s);
+      });
+      var ai=root.groups.aiClozeBank;
+      groupedOrdered(ai.index).forEach(function(row){backupChooseAI(questions,row.key,row.item);});
+      // Failed ordinary AI saves can still be backed up. Pending restore operations
+      // are not silently turned into deletions in a backup of the server.
+      ai.pending.forEach(function(change,key){if(!change.restore&&change.desired)backupChooseAI(questions,key,change.desired);});
+    }else{
+      var legacy=await loadBankAndOld(catCollection(op.owner));backupGuard(op);
+      Object.keys(legacy.raw.entries).forEach(function(k){backupChooseAI(questions,k,legacy.raw.entries[k]);});
+      legacy.rows.forEach(function(row){var item=Object.assign({},row.raw);delete item.version;delete item.key;backupChooseAI(questions,row.key,item);});
     }
-    var blob = new Blob([JSON.stringify(buildBackupPayload(), null, 2)], { type:'application/json' });
-    var url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = '일본어학습노트_백업_' + todayStr() + '.json';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
-    return true;
+    Object.keys(clozePending).forEach(function(k){backupChooseAI(questions,k,clozePending[k]);});
+    backupGuard(op);
+    var payload=buildBackupPayload();payload.version=3;
+    payload.aiQuestions={version:1,entries:backupAIArray(questions)};
+    // Convert to plain JSON now; use the same complete snapshot for safety backups.
+    return JSON.parse(JSON.stringify(payload));
+  }
+  function downloadUnifiedBackup(payload){
+    var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    var url=URL.createObjectURL(blob),a=document.createElement('a'),stamp=new Date().toTimeString().slice(0,8).replace(/:/g,'');
+    a.href=url;a.download='일본어학습노트_전체백업_'+todayStr()+'_'+stamp+'.json';
+    document.body.appendChild(a);
+    try{a.click();}finally{document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},1000);}
+  }
+  function endBackupOperation(op){
+    if(backupOperation!==op)return;
+    backupOperation=null;
+    if(state.settingsOpen)renderSettings();
+    // Resume any local AI writes which were deliberately paused while making a file.
+    if(Object.keys(clozePending).length)flushClozeCloud();
+  }
+  async function exportBackup(){
+    if(!backupAllowed()){alert('기록을 모두 불러오고 저장·AI 문제 생성을 끝낸 뒤 백업해 주세요.');return false;}
+    var op=backupOperation={owner:fsUid,root:groupedStore,mode:groupedStore&&groupedStore.mode};
+    try{
+      var payload=await collectUnifiedBackup(op);backupGuard(op);
+      downloadUnifiedBackup(payload);
+      backupNotice='전체 백업 다운로드 · 학습 항목 '+Object.keys(CATS).reduce(function(n,c){return n+payload.data[c].length;},0).toLocaleString('ko-KR')+'개 · AI 문제 '+payload.aiQuestions.entries.length.toLocaleString('ko-KR')+'개';
+      return true;
+    }catch(e){if(backupOperation===op){backupNotice='백업 실패 · '+(e&&e.message||'연결 오류')+' · 불완전한 백업 파일은 만들지 않았어요.';alert(backupNotice);}return false;}
+    finally{endBackupOperation(op);}
   }
   function safeBackupSettings(value){
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -2787,84 +2875,181 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (Array.isArray(value.tipBlocks) || value.tipBlocks === null) out.tipBlocks = value.tipBlocks;
     return out;
   }
-  function readBackupFile(file){
-    var reader = new FileReader();
-    reader.onload = function(){
-      var obj;
-      try { obj = JSON.parse(reader.result, function(k,v){ return ['__proto__','prototype','constructor'].indexOf(k) !== -1 ? undefined : v; }); }
-      catch(e){ alert('백업 파일을 읽을 수 없어요. JSON 형식을 확인해 주세요.'); return; }
-      if (!obj || obj.app !== 'jp-study-note' || !obj.data || typeof obj.data !== 'object'){
-        alert('이 학습 노트에서 내보낸 백업 파일을 선택해 주세요.'); return;
-      }
-      if (obj.version && obj.version > 2){ alert('더 최신 버전에서 만든 백업이에요. 해당 버전의 앱에서 불러와 주세요.'); return; }
-      if (Object.keys(CATS).some(function(c){ return !Array.isArray(obj.data[c]); })){
-        alert('분류별 기록이 누락된 백업이에요. 현재 데이터는 변경하지 않았어요.'); return;
-      }
-      var clean = {}, counts = [], bad = false;
+  function decodeBackup(obj,name){
+    if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error('백업 파일 형식을 확인해 주세요.');
+    var clean=null,ai=null,counts=[],settings={};
+    if(obj.app==='jp-study-note'){
+      if(obj.version!==undefined&&(!Number.isInteger(obj.version)||obj.version<1||obj.version>3))throw Error('이 버전에서 지원하지 않는 백업이에요.');
+      if(!obj.data||typeof obj.data!=='object'||Object.keys(CATS).some(function(c){return !Array.isArray(obj.data[c]);}))throw Error('분류별 기록이 누락된 백업이에요.');
+      clean={};
       Object.keys(CATS).forEach(function(c){
-        var seen = {};
-        clean[c] = obj.data[c].map(function(x){
-          if (!x || typeof x !== 'object' || Array.isArray(x)){ bad = true; return null; }
-          if (typeof x.id !== 'string' || !x.id) x.id = uid();
-          if (seen[x.id]) bad = true;
-          seen[x.id] = true;
-          if (!Number.isInteger(x.box) || x.box < 0 || x.box >= INTERVALS.length) x.box = 0;
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(x.next || '')) x.next = todayStr();
-          if (!x.created) x.created = todayStr();
+        var seen=new Set();
+        clean[c]=obj.data[c].map(function(original){
+          if(!original||typeof original!=='object'||Array.isArray(original))throw Error('학습 항목의 형식이 올바르지 않아요.');
+          var x=kanjiCopy(original);
+          if(typeof x.id!=='string'||!x.id.trim()){if(obj.version===3)throw Error('학습 항목 ID가 누락됐어요.');x.id=uid();}
+          if(seen.has(x.id))throw Error('백업에 중복된 학습 항목 ID가 있어요.');
+          seen.add(x.id);
+          if(obj.version!==3){
+            if(!Number.isInteger(x.box)||x.box<0||x.box>=INTERVALS.length)x.box=0;
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(x.next||''))x.next=todayStr();
+            if(!x.created)x.created=todayStr();
+          }
           return x;
         });
-        counts.push(CATS[c].label + ' ' + clean[c].length);
+        counts.push(CATS[c].label+' '+clean[c].length+'개');
       });
-      if (bad){ alert('항목 형식 또는 중복 ID를 확인해야 하는 백업이에요. 현재 데이터는 변경하지 않았어요.'); return; }
-      state.pendingImport = { name:file.name, data:clean, settings:safeBackupSettings(obj.settings),
-        restoreSettings:false, counts:counts.join(' · ') };
-      renderSettings();
+      if(obj.version===3){
+        if(!obj.aiQuestions||obj.aiQuestions.version!==1)throw Error('통합 백업의 AI 문제 목록이 누락됐어요.');
+        ai=backupLoadEntries(obj.aiQuestions.entries);
+      }
+      settings=safeBackupSettings(obj.settings);
+    }else if(obj.app==='jp-study-note-ai-cloze'){
+      // Import the old dedicated AI backup via the very same file picker.
+      ai=new Map();
+      function addMap(map){
+        if(!map||typeof map!=='object'||Array.isArray(map))throw Error('이전 AI 문제 백업 형식이 달라요.');
+        Object.keys(map).forEach(function(k){backupChooseAI(ai,k,map[k]);});
+      }
+      if(obj.version===3)addMap(obj.entries);
+      else if(obj.version===1){
+        addMap(validBankPayload(obj.bank).entries);
+        if(!Array.isArray(obj.individual))throw Error('이전 AI 개별 문제 목록이 누락됐어요.');
+        obj.individual.forEach(function(row){
+          if(!row||!row.data||row.data.version!==2)throw Error('이전 AI 개별 문제 형식이 달라요.');
+          var item=Object.assign({},row.data),key=item.key;delete item.version;delete item.key;backupChooseAI(ai,key,item);
+        });
+      }else throw Error('이 버전에서 지원하지 않는 AI 백업이에요.');
+      if(obj.pending!==undefined)addMap(obj.pending);
+    }else throw Error('이 학습 노트에서 내보낸 백업 파일을 선택해 주세요.');
+    counts.push(ai===null?'AI 문제 미포함 (현재 문제 유지)':'AI 문제 '+ai.size.toLocaleString('ko-KR')+'개');
+    return {name:name,data:clean,aiEntries:ai,settings:settings,restoreSettings:false,counts:counts.join(' · ')};
+  }
+  function readBackupFile(file){
+    if(backupOperation)return;
+    state.pendingImport=null;backupNotice='';if(state.settingsOpen)renderSettings();
+    var reader=new FileReader(),owner=fsUid;
+    reader.onload=function(){
+      if(owner!==fsUid||backupOperation)return;
+      try{
+        var obj=JSON.parse(reader.result,function(k,v){return ['__proto__','prototype','constructor'].includes(k)?undefined:v;});
+        state.pendingImport=decodeBackup(obj,file.name);renderSettings();
+      }catch(e){state.pendingImport=null;alert((e&&e.message||'백업 JSON을 읽지 못했어요.')+' 현재 데이터는 변경하지 않았어요.');renderSettings();}
     };
-    reader.onerror = function(){ alert('파일을 읽는 중 오류가 났어요.'); };
+    reader.onerror=function(){if(owner===fsUid)alert('파일을 읽는 중 오류가 났어요.');};
     reader.readAsText(file);
   }
-  function applyImport(mode){
-    var p = state.pendingImport;
-    if (!p || p.busy) return;
-    if (Object.keys(CATS).some(function(c){ return !loadedCategories[c]; })){
-      alert('기존 기록을 모두 불러온 뒤 진행해 주세요.'); return;
-    }
-    if (hasDirtyEntry(document)){
-      alert('작성 중인 항목을 먼저 저장하거나 취소한 뒤 백업을 불러와 주세요.'); return;
-    }
-    if (mode === 'replace'){
-      if (!confirm('현재 기록을 먼저 백업 파일로 내려받고, 선택한 백업으로 교체할까요?')) return;
-      if (!exportBackup()) return;
-    }
-    p.busy = true;
-    var writes = [];
-    Object.keys(CATS).forEach(function(c){
-      if (mode === 'replace') data[c] = p.data[c];
-      else {
-        var have = {};
-        data[c].forEach(function(it){ have[it.id] = true; });
-        p.data[c].forEach(function(it){ if (!have[it.id]){ data[c].push(it); have[it.id] = true; } });
+  function restoreLearningPlan(p,mode){
+    var plan={};
+    if(p.data)Object.keys(CATS).forEach(function(c){
+      if(mode==='replace')plan[c]=kanjiCopy(p.data[c]);
+      else{
+        var rows=kanjiCopy(data[c]),ids=new Set(rows.map(function(it){return it.id;}));
+        p.data[c].forEach(function(it){if(!ids.has(it.id)){rows.push(kanjiCopy(it));ids.add(it.id);}});
+        plan[c]=rows;
       }
-      writes.push(pushCategory(c));
     });
-    if (p.restoreSettings && settingsRef && Object.keys(p.settings).length){
-      writes.push(settingsRef.set(p.settings, { merge:true }).then(function(){
-        Object.keys(p.settings).forEach(function(k){ state[k] = p.settings[k]; });
-        if (p.settings.theme) applyTheme(p.settings.theme, false);
-        renderStreakBadge(); return true;
-      }).catch(function(e){ console.error('restore settings',e); setSyncBadge('error'); return false; }));
+    return plan;
+  }
+  function preflightUnifiedRestore(plan,ai,op){
+    if(groupedActive()){
+      Object.keys(plan).forEach(function(c){
+        groupedPack(op.owner,c,op.root.manifest.generation,plan[c].map(function(it,n){return {key:it.id,order:n,item:it};}));
+      });
+      if(ai!==null)groupedPack(op.owner,'aiClozeBank',op.root.manifest.generation,Array.from(ai,function(pair,n){return {key:pair[0],order:n,item:pair[1]};}));
     }
-    renderSettings();
-    return Promise.all(writes).then(function(results){
-      p.busy = false;
-      if (results.every(Boolean)){
-        state.pendingImport = null;
-        cancelClozeRequest(); resetClozeLookups(); state.reviewQueue = null; state.reviewHistory = []; state.reviewMissed = [];
-        state.openDetail = {}; state.editMode = {};
-      } else alert('일부 기록을 저장하지 못했어요. 연결을 확인하고 같은 방식으로 다시 불러와 주세요.');
-      renderAll(); renderSettings();
-      return results.every(Boolean);
+  }
+  async function groupedRestoreAI(entries,mode,op){
+    backupGuard(op);var s=await groupedReady('aiClozeBank');backupGuard(op);
+    var keysToWrite=new Map();
+    entries.forEach(function(entry,key){if(mode==='replace'||!s.index.has(key))keysToWrite.set(key,entry);});
+    if(mode==='replace')s.index.forEach(function(info,key){if(!entries.has(key))keysToWrite.set(key,null);});
+    keysToWrite.forEach(function(desired,key){
+      groupedCapture(s,key,desired);
+      var pending=s.pending.get(key);if(pending)pending.restore=true;
     });
+    if(s.pending.size&&!await groupedQueue(s))throw Error(s.error||'AI 문제 복원 실패');
+    backupGuard(op);
+    // Check the server again, rather than simply trusting the transaction result.
+    var verified=await clozeReadWithTimeout(s.query.get({source:'server'}));backupGuard(op);
+    groupedApplySnapshot(s,verified);
+    if(mode==='replace'&&s.index.size!==entries.size)throw Error('AI 문제 개수 검증이 일치하지 않아요.');
+    keysToWrite.forEach(function(desired,key){
+      var row=s.index.get(key);
+      if(desired===null?!!row:!row||!groupedEqual(row.row.item,desired))throw Error('AI 문제 복원 검증이 일치하지 않아요.');
+    });
+    keysToWrite.forEach(function(desired,key){
+      if(desired===null){delete clozeCache[key];try{localStorage.removeItem(CLOZE_CACHE_PREFIX+op.owner+':item:'+key);}catch(e){}}
+      else{clozeCache[key]=desired;rememberClozeLocal(key,desired);}
+    });
+    resetClozeLookups();persistClozeLocal();
+    return true;
+  }
+  async function applyImport(mode){
+    var p=state.pendingImport;if(!p||p.busy)return false;
+    if(!backupAllowed()){alert('모든 기록을 불러오고 저장·AI 문제 생성을 끝낸 뒤 불러와 주세요.');return false;}
+    if(hasDirtyEntry(document)||state.reviewQueue){alert('작성 중인 항목과 복습을 끝낸 뒤 백업을 불러와 주세요.');return false;}
+    if(p.aiEntries!==null&&!groupedActive()){alert('AI 문제가 포함된 파일은 설정에서 묶음 저장 구조로 전환한 뒤 불러와 주세요.');return false;}
+    clozeCacheForUser();
+    if(groupedHasPending()||Object.keys(failedSaves).length||Object.keys(clozePending).length||(kanjiStore&&kanjiStore.pending.size)){
+      alert('미저장 기록이 있어요. 먼저 동기화를 완료하거나 현재 기록을 백업한 뒤 다시 연결해 주세요.');return false;
+    }
+    if(mode==='replace'&&!confirm('현재 학습 기록과 AI 문제를 하나의 JSON으로 먼저 백업하고 선택한 내용으로 교체할까요?\n\n'+(p.aiEntries===null?'이 파일에는 AI 문제가 없어 현재 AI 문제는 유지해요.':p.data?'학습 기록과 AI 문제를 모두 교체해요.':'AI 문제만 교체하고 학습 기록은 유지해요.')+'\n다른 PC·모바일 학습장을 닫고 진행해 주세요.'))return false;
+    var op=backupOperation={owner:fsUid,root:groupedStore,mode:groupedStore&&groupedStore.mode};p.busy=true;
+    try{
+      // Resolve all AI data and verify backup inputs before touching any live rows.
+      var before=await collectUnifiedBackup(op);backupGuard(op);
+      if(groupedHasPending()||Object.keys(clozePending).length)throw Error('새로운 미저장 기록이 있어요. 다시 동기화해 주세요.');
+      var plan=restoreLearningPlan(p,mode),revisions={};
+      if(groupedActive())GROUPED_CATS.forEach(function(c){revisions[c]=op.root.groups[c].meta.revision;});
+      preflightUnifiedRestore(plan,p.aiEntries,op);
+      if(mode==='replace'){
+        downloadUnifiedBackup(before);
+        backupProgress(op,'교체 전 전체 백업 다운로드 시작 · 파일 확인 대기 중…');
+        if(!confirm('방금 내려받은 전체 JSON 백업이 저장되었는지 확인해 주세요.\n\n정말 지금 교체할까요? 취소하면 기존 기록은 변경하지 않아요.')){
+          backupNotice='전체 백업 다운로드 · 복원은 취소되었어요.';return false;
+        }
+        backupProgress(op,'선택한 파일로 학습 기록과 AI 문제를 복원하는 중…');
+      }else backupProgress(op,'기존 기록을 유지하며 없는 항목과 AI 문제를 추가하는 중…');
+      for(var c of Object.keys(plan)){
+        backupGuard(op);
+        var addedIds;
+        if(mode==='merge'){
+          // Use the latest subscribed view and explicit added IDs. A new item from
+          // another device must never be deleted by an import of an older snapshot.
+          var have=new Set(data[c].map(function(it){return it.id;}));addedIds=[];
+          p.data[c].forEach(function(it){if(!have.has(it.id)){data[c].push(kanjiCopy(it));have.add(it.id);addedIds.push(it.id);}});
+          if(!addedIds.length)continue;
+        }else{
+          if(groupedActive()&&op.root.groups[c].meta.revision!==revisions[c])throw Error(CATS[c].label+' 기록이 다른 기기에서 변경됐어요.');
+          data[c]=plan[c];
+        }
+        if(!await pushCategory(c,addedIds))throw Error(CATS[c].label+' 저장에 실패했어요.');
+        backupGuard(op);
+        if(groupedActive()&&mode==='replace'){
+          var g=op.root.groups[c],expected=new Map(plan[c].map(function(it){return [it.id,it];}));
+          var committed=await clozeReadWithTimeout(g.query.get({source:'server'}));backupGuard(op);
+          if(!groupedApplySnapshot(g,committed)||g.index.size!==expected.size||Array.from(g.index.values()).some(function(v){return !expected.has(v.row.key)||!groupedEqual(expected.get(v.row.key),v.row.item);}))throw Error(CATS[c].label+' 복원 검증이 일치하지 않아요.');
+        }
+      }
+      if(p.aiEntries!==null){
+        backupProgress(op,'AI 문제를 복원하고 서버에서 확인하는 중…');
+        if(mode==='replace'&&op.root.groups.aiClozeBank.meta.revision!==revisions.aiClozeBank)throw Error('AI 문제가 다른 기기에서 변경됐어요.');
+        await groupedRestoreAI(p.aiEntries,mode,op);backupGuard(op);
+      }
+      if(p.restoreSettings&&settingsRef&&Object.keys(p.settings).length){
+        await settingsRef.set(p.settings,{merge:true});backupGuard(op);
+        Object.keys(p.settings).forEach(function(k){state[k]=p.settings[k];});
+        if(p.settings.theme)applyTheme(p.settings.theme,false);renderStreakBadge();
+      }
+      state.pendingImport=null;cancelClozeRequest();resetClozeLookups();state.reviewQueue=null;state.reviewHistory=[];state.reviewMissed=[];
+      state.openDetail={};state.editMode={};
+      backupNotice='복원 완료 · '+(mode==='merge'?'기존 기록 유지 · 누락 항목 추가':'선택한 백업으로 교체')+(p.aiEntries===null?' · AI 문제 유지':' · AI 문제 복원 완료');
+      renderAll();return true;
+    }catch(e){
+      if(backupOperation===op){backupNotice='복원 중단 · '+(e&&e.message||'연결 확인')+' 일부 기록은 이미 저장되었을 수 있어요. 연결과 백업 파일을 확인해 주세요.';alert(backupNotice);}
+      return false;
+    }finally{p.busy=false;endBackupOperation(op);}
   }
   function bumpStreak(){
     var today = todayStr();
@@ -3396,11 +3581,11 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         // Never treat a stale local entry as the remote source of truth. A locally
         // pending question is allowed until its write is confirmed.
         if(pending&&(!chosen||pending.at>=chosen.at))chosen=pending;
-        if(!chosen&&local&&local.signature===sig){
+        if(!chosen&&local&&local.signature===sig&&!groupedActive()){
           // Previous versions may have saved a local-only question. Keep and sync it.
           chosen=local;clozePending[key]=local;
         }
-        if(chosen){clozeCache[key]=chosen;rememberClozeLocal(key,chosen);}else delete clozeCache[key];
+        if(chosen){clozeCache[key]=chosen;rememberClozeLocal(key,chosen);}else{delete clozeCache[key];if(groupedActive())try{localStorage.removeItem(CLOZE_CACHE_PREFIX+fsUid+':item:'+key);}catch(e){}}
         // Existing individual questions are reused until the user explicitly merges them.
         clozeChecked[key]=sig;delete clozeLookupErrors[key];
       });
@@ -3412,7 +3597,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     });
   }
   function flushClozeCloud(){
-    if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving||clozeBankBusy||(groupedStore&&(groupedStore.busy||!['legacy','active'].includes(groupedStore.mode))))return;
+    if(!fsUid||!Object.keys(clozePending).length||clozeCloudSaving||clozeBankBusy||backupOperation||(groupedStore&&(groupedStore.busy||!['legacy','active'].includes(groupedStore.mode))))return;
     ensureClozeCloud();
     if(!clozeCloudRef||clozeCloudSaving)return;
     var owner=fsUid,epoch=clozeCloudEpoch,collection=clozeCloudRef,batch={};
@@ -3441,7 +3626,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     }).catch(function(err){
       if(owner!==fsUid||epoch!==clozeCloudEpoch)return;
       clozeCloudSaving=false;
-      clozeCloudError=err&&err.code==='bank-size-limit'?err.message+' 미저장 문제는 아직 동기화되지 않았어요. 설정에서 AI 문제를 백업해 주세요.':err&&err.code==='permission-denied'?'Firestore AI 문제 모음 쓰기 권한을 확인해 주세요.':'AI 문제를 Firestore 문제 모음에 저장하지 못했어요.';
+      clozeCloudError=err&&err.code==='bank-size-limit'?err.message+' 미저장 문제는 아직 동기화되지 않았어요. 설정에서 전체 백업을 내려받아 주세요.':err&&err.code==='permission-denied'?'Firestore AI 문제 모음 쓰기 권한을 확인해 주세요.':'AI 문제를 Firestore 문제 모음에 저장하지 못했어요.';
       persistClozeLocal();updateClozeSyncStatus();
     });
   }
@@ -3991,19 +4176,20 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
 
   function renderBackupRow(){
-    var html = '<div class="direction-row" style="margin-top:0;">' +
-      '<button type="button" id="backup-export">⬇ 내보내기</button>' +
-      '<button type="button" id="backup-import-btn">⬆ 불러오기</button>' +
+    var html='<div class="direction-row" style="margin-top:0;">'+
+      '<button type="button" id="backup-export">⬇ 전체 백업</button>'+
+      '<button type="button" id="backup-import-btn">⬆ 불러오기</button>'+
       '<input type="file" id="backup-file" accept=".json,application/json" style="display:none"></div>';
-    if (state.pendingImport){
-      var p = state.pendingImport;
-      html += '<div class="stats-panel" style="margin-top:10px;"><div style="font-size:13px;margin-bottom:8px;">백업 파일: '+esc(p.name)+' — '+esc(p.counts)+'</div>' +
-        '<div class="review-actions" style="justify-content:flex-start;margin-top:0;">' +
-        '<button type="button" class="secondary" id="import-merge"'+(p.busy?' disabled':'')+'>합치기 (없는 항목만 추가)</button>' +
-        '<button type="button" class="secondary" id="import-replace"'+(p.busy?' disabled':'')+'>백업 후 전체 교체</button>' +
-        '<button type="button" class="ghost" id="import-cancel"'+(p.busy?' disabled':'')+'>취소</button></div>' +
-        '<label style="display:block;font-size:13px;margin-top:12px"><input type="checkbox" id="import-settings"'+(p.restoreSettings?' checked':'')+(p.busy?' disabled':'')+'> 복습 설정·테마·직접 편집한 팁도 복원</label>' +
-        '<p class="settings-help">교정 이력·비교 연결·목표별 진도는 항목과 함께 복원돼요. API 키는 포함되지 않아요.</p></div>';
+    if(backupNotice)html+='<p class="record-help" role="status" aria-live="polite">'+esc(backupNotice)+'</p>';
+    if(state.pendingImport){
+      var p=state.pendingImport;
+      html+='<div class="stats-panel" style="margin-top:10px;"><div style="font-size:13px;margin-bottom:8px;">백업 파일: '+esc(p.name)+' — '+esc(p.counts)+'</div>'+
+        '<div class="review-actions" style="justify-content:flex-start;margin-top:0;">'+
+        '<button type="button" class="secondary" id="import-merge"'+(p.busy?' disabled':'')+'>합치기 (없는 항목만 추가)</button>'+
+        '<button type="button" class="secondary" id="import-replace"'+(p.busy?' disabled':'')+'>백업 후 '+(p.data?'전체 교체':'AI 문제 교체')+'</button>'+
+        '<button type="button" class="ghost" id="import-cancel"'+(p.busy?' disabled':'')+'>취소</button></div>'+
+        (p.data?'<label style="display:block;font-size:13px;margin-top:12px"><input type="checkbox" id="import-settings"'+(p.restoreSettings?' checked':'')+(p.busy?' disabled':'')+'> 복습 설정·테마·직접 편집한 팁도 복원</label>':'')+
+        '<p class="settings-help">'+(p.aiEntries===null?'기존 학습 전용 백업이라 현재 AI 문제를 유지해요.':p.data?'합치기는 같은 ID의 학습 기록과 AI 문제를 유지해요. 전체 교체는 둘 다 백업의 내용으로 바꿔요.':'이전 AI 전용 백업이에요. 학습 기록은 변경하지 않아요.')+' API 키는 포함되지 않아요.</p></div>';
     }
     return html;
   }
@@ -4589,7 +4775,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     openModal('settings-overlay', 'settings-close');
   }
   function closeSettings(){
-    if((groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)return;
+    if(backupOperation||(groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)return;
     state.settingsOpen = false;
     closeModal('settings-overlay');
   }
@@ -4601,19 +4787,19 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '<div class="settings-section"><h3>🤖 AI 검토 제안</h3>' + renderAiSettingsRow() +
         '<div class="settings-help">나만의 문장 검토에 쓰는 Gemini API 키와 모델이에요.</div></div>' +
       '<div class="settings-section"><h3>데이터 백업</h3>' + renderBackupRow() +
-        '<div class="settings-help">내보내기로 받은 JSON 파일을 불러오기로 다시 가져올 수 있어요. (AI 키는 백업에 포함되지 않아요)</div></div>' +
-      groupedSettingsHtml() + renderAiBankSettings() + renderStorageMeter() +
+        '<div class="settings-help">학습 기록·복습 진도·AI 문제를 JSON 하나로 백업하고 복원해요. (Gemini API 키는 제외)</div></div>' +
+      groupedSettingsHtml() + renderStorageMeter() +
       '<div class="settings-section"><h3>기타</h3><div class="direction-row" style="margin-top:0;">' +
         '<button type="button" id="logout-btn">로그아웃</button></div></div>';
     renderThemeRow();
     bindSettings(body);
-    if((groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)body.querySelectorAll('button,input,select').forEach(function(el){el.disabled=true;});
+    if(backupOperation||(groupedStore&&groupedStore.busy)||(kanjiStore&&kanjiStore.migrating)||clozeBankBusy)body.querySelectorAll('button,input,select').forEach(function(el){el.disabled=true;});
   }
   function bindSettings(root){
     function $(id){ return root.querySelector('#' + id); }
     var logoutBtn = $('logout-btn');
     if (logoutBtn) logoutBtn.addEventListener('click', function(){
-      if(groupedHasPending()||(groupedStore&&groupedStore.busy)||pendingSaves||clozeBankBusy||clozeCloudSaving||(kanjiStore&&(kanjiStore.migrating||kanjiStore.pending.size||pendingSaves))){alert('변경 사항 저장이 끝난 뒤 로그아웃해 주세요.');return;}
+      if(backupOperation||groupedHasPending()||(groupedStore&&groupedStore.busy)||pendingSaves||clozeBankBusy||clozeCloudSaving||(kanjiStore&&(kanjiStore.migrating||kanjiStore.pending.size||pendingSaves))){alert('변경 사항 저장이 끝난 뒤 로그아웃해 주세요.');return;}
       closeSettings(); auth.signOut();
     });
     [['ai-bank-merge',false,false],['ai-bank-backup',false,true],['ai-bank-clean',true,false]].forEach(function(op){var el=$(op[0]);if(el)el.addEventListener('click',function(){mergeOldClozeBank(op[1],op[2]);});});
