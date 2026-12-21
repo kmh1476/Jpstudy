@@ -657,11 +657,16 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
   .item-open { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 15px 38px 14px 16px; text-align: left; border: 0; border-radius: 7px; background: transparent; color: var(--ink); cursor: pointer; }
   .item-open:hover { background: var(--paper); }
   .item-open .main { align-items: baseline; gap: 4px 14px; min-width: 0; }
+  .item-open .main, .item-open .main *, .item-detail .row, .item-detail .row * {
+    -webkit-user-select: text; user-select: text;
+  }
+  .item-open .word, .item-open .reading, .item-open .meaning, .item-open .kr-text { cursor: text; }
   .item-open .word { font-size: 22px; line-height: 1.5; overflow-wrap: anywhere; }
   .item-open .meaning, .item-open .reading { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
   .item-open .meta { flex-wrap: wrap; gap: 6px 12px; font-size: 12px; line-height: 1.5; }
-  .item-chevron { position: absolute; top: 17px; right: 14px; color: var(--muted); font-size: 18px; line-height: 1; transition: transform .15s; }
-  .item-open[aria-expanded="true"] .item-chevron { transform: rotate(180deg); }
+  .item-chevron { position: absolute; top: 6px; right: 2px; width: 36px; height: 40px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .item-chevron span { transition: transform .15s; }
+  .item-chevron[aria-expanded="true"] span { transform: rotate(180deg); }
   .speak-btn.item-audio { width: 44px; height: 40px; border-color: var(--line); border-radius: 6px; font-family: inherit; font-size: 12px; }
   .box-chip { font-size: 12px; color: var(--muted); font-weight: 500; border: 0; padding: 0; }
   .created-chip { font-size: 12px; }
@@ -766,11 +771,11 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
     .filter-toggle { padding: 0 9px; }
     .filter-state { font-size: 12px; }
     .item-row { padding-right: 6px; }
-    .item-open { padding: 13px 29px 13px 12px; }
+    .item-open { padding: 13px 36px 13px 12px; }
     .item-open .main { gap: 3px 10px; }
     .item-open .meaning { flex-basis: 100%; }
     .item-open .word { font-size: 22px; }
-    .item-chevron { right: 10px; }
+    .item-chevron { right: 0; top: 4px; }
     .item-detail { padding: 16px 12px; }
     .item-detail .row .row-value-grid, .flashcard .back .row .row-value-grid { grid-template-columns: 1fr; padding-left: 10px; }
     form.entry input, form.entry textarea, .word-mini-row input, .word-mini-row textarea.rg-input, .expr-set .uw-row input, .search-input, .topic-select { font-size: 16px; }
@@ -1897,7 +1902,23 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       if(s.listenerFailed)groupedStartListener(s);
       return s;
     }
-    return clozeReadWithTimeout(s.readyPromise);
+    try{return await clozeReadWithTimeout(s.readyPromise);}
+    catch(e){
+      if(cat!=='aiClozeBank'||!groupedLive(s)||s.error||s.ready||e.message!=='Firestore 문제 읽기 시간 초과'){
+        if(s.ready&&groupedLive(s))return s;
+        throw e;
+      }
+      // Mobile Safari/slow networks can delay onSnapshot even when a direct server read works.
+      // Share this fallback between all questions, and keep the usual schema checks.
+      if(!s.aiReadRecovery){
+        s.aiReadRecovery=clozeReadWithTimeout(s.query.get({source:'server'})).then(function(snap){
+          if(!groupedApplySnapshot(s,snap))throw Error('계정이 바뀌었어요.');
+          return s;
+        });
+        s.aiReadRecovery.then(function(){s.aiReadRecovery=null;},function(){s.aiReadRecovery=null;});
+      }
+      return s.aiReadRecovery;
+    }
   }
   function groupedStop(){
     if(!groupedStore)return;
@@ -2245,9 +2266,10 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
       }
       var aiChanged = false;
-      if (d.aiKey !== undefined && (d.aiKey || '') !== state.aiKey){ state.aiKey = d.aiKey || ''; aiChanged = true; }
+      var syncedKey=typeof d.aiKey==='string'?d.aiKey.trim():'';
+      if ((d.aiKey!==undefined||!(snap.metadata&&snap.metadata.fromCache))&&syncedKey!==state.aiKey){state.aiKey=syncedKey;aiChanged=true;}
       if (d.aiModel && d.aiModel !== state.aiModel){ state.aiModel = d.aiModel; aiChanged = true; }
-      if (aiChanged){ renderSettings(); if(state.activeTab==='review'&&!state.reviewQueue)renderReview(); }
+      if (aiChanged){ renderSettings(); if(state.activeTab==='review'&&!state.reviewQueue)renderReview(); else resumeClozeAfterSettingsChange(); }
       if (d.autoSpeak !== undefined && d.autoSpeak !== state.autoSpeak){
         state.autoSpeak = !!d.autoSpeak;
         if (state.activeTab === 'review' && !state.reviewQueue) renderReview();
@@ -3583,7 +3605,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       list.forEach(function(r){
         var key=r.key,sig=clozeSignature(r.card);
         if(r.error){
-          var msg=r.error.code==='permission-denied'?'Firestore AI 문제 문서 접근 권한을 확인해 주세요.':'저장된 AI 문제를 불러오지 못했어요.';
+          var msg=r.error.code==='permission-denied'?'Firestore AI 문제 문서 접근 권한을 확인해 주세요.':r.error.message==='Firestore 문제 읽기 시간 초과'?'저장된 AI 문제를 불러오는 시간이 길어졌어요. 인터넷 연결을 확인하고 다시 시도해 주세요.':'저장된 AI 문제를 불러오지 못했어요. 인터넷 연결과 동기화 상태를 확인해 주세요.';
           clozeLookupErrors[key]={signature:sig,error:msg};clozeCloudError=msg;
           // A valid previously saved/local pending question can still be studied.
           var fallback=localClozeEntry(key);
@@ -3724,21 +3746,27 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var body={systemInstruction:{parts:[{text:CLOZE_SYSTEM}]},contents:[{role:'user',parts:[{text:JSON.stringify({records:records})}]}],generationConfig:{responseMimeType:'application/json',temperature:0.5}};
     var opts={method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)};
     if(controller)opts.signal=controller.signal;
-    var timer=controller?setTimeout(function(){controller.abort();},60000):null;
+    var timer=controller?setTimeout(function(){controller.abort();},90000):null;
     return Promise.resolve().then(function(){return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',opts);}).then(function(res){
       return res.json().then(function(j){return {ok:res.ok,status:res.status,j:j};},function(){return {ok:res.ok,status:res.status,j:null};});
     }).then(function(r){
       if(!r.ok){
         if(r.status===429)throw new Error('Gemini 요청 한도를 넘었어요. 잠시 뒤 다시 시도해 주세요.');
-        if(r.status===400||r.status===401||r.status===403||r.status===404)throw new Error('AI 설정의 Gemini API 키와 모델 이름을 확인해 주세요.');
+        if(r.status===400||r.status===401||r.status===403||r.status===404)throw new Error('Gemini 요청 오류 ('+r.status+'). AI 설정의 API 키와 모델 이름을 확인해 주세요.');
         throw new Error('Gemini 연결 오류 ('+r.status+'). 잠시 뒤 다시 시도해 주세요.');
       }
       var parts=(r.j&&r.j.candidates&&r.j.candidates[0]&&r.j.candidates[0].content&&r.j.candidates[0].content.parts)||[];
       var text=parts.filter(function(p){return !p.thought;}).map(function(p){return p.text||'';}).join('').trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,'');
+      if(!text)throw new Error('Gemini가 문제 내용을 반환하지 않았어요. 다시 시도해 주세요.');
       var parsed;try{parsed=JSON.parse(text);}catch(e){throw new Error('AI 문제 형식을 읽지 못했어요. 다시 시도해 주세요.');}
       if(!parsed||!Array.isArray(parsed.questions))throw new Error('AI 문제의 필수 정보가 누락되었어요. 다시 시도해 주세요.');
       return parsed.questions;
-    }).then(function(result){if(timer)clearTimeout(timer);return result;},function(err){if(timer)clearTimeout(timer);if(err&&err.name==='AbortError')throw new Error('AI 문제 생성 시간이 길어졌어요. 다시 시도해 주세요.');throw err;});
+    }).then(function(result){if(timer)clearTimeout(timer);return result;},function(err){
+      if(timer)clearTimeout(timer);
+      if(err&&err.name==='AbortError')throw new Error('AI 문제 생성 시간이 길어졌어요. 다시 시도해 주세요.');
+      if(err&&err.name==='TypeError')throw new Error('Gemini 서버에 연결하지 못했어요. Wi-Fi/모바일 데이터 연결을 확인하고 다시 시도해 주세요.');
+      throw err;
+    });
   }
   function installClozeQuestion(cur,q){
     cur.quiz=q;
@@ -3749,16 +3777,24 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     cur.quizForce=false;
     cur.quizPrevious=null;
   }
-  function clozeRequestCurrent(cur,force){
+  var CLOZE_KEY_REQUIRED='새 문제를 생성하려면 Gemini API 키를 설정해 주세요.';
+  function resumeClozeAfterSettingsChange(){
+    if(state.activeTab!=='review'||!state.reviewQueue||state.clozeRequest||!state.aiKey)return;
+    var cur=state.reviewQueue[state.reviewIdx];
+    if(cur&&cur.goal==='cloze'&&!cur.quiz&&cur.quizError===CLOZE_KEY_REQUIRED){
+      cur.quizError='';renderReview();
+    }
+  }
+  function clozeRequestCurrent(cur,force,single){
     var session=state.reviewSession,idx=state.reviewIdx,owner=fsUid;
     if(!state.reviewQueue||state.activeTab!=='review')return;
-    if(!state.aiKey){cur.quizError='새 문제를 생성하려면 Gemini API 키를 설정해 주세요.';renderReview();return;}
+    if(!state.aiKey){cur.quizError=CLOZE_KEY_REQUIRED;renderReview();return;}
     if(state.clozeRequest)return;
     if(!force&&fsUid&&!clozeWasChecked(cur)){
       cur.quizError='';renderReview();return;
     }
     var targets=[cur];
-    if(!force){
+    if(!force&&!single){
       clozeWindow(cur).slice(1).forEach(function(c){
         if(clozeWasChecked(c)&&!clozeLookupFailed(c)&&!cachedCloze(c))targets.push(c);
       });
@@ -3833,7 +3869,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         '<button type="button" class="secondary" id="cloze-skip">건너뛰기</button></div>'+
         (state.reviewHistory.length?'<div class="review-actions"><button type="button" class="ghost" id="undo-btn">직전 채점 되돌리기 (Z)</button></div>':'')+clozeCloudMarkup();
       updateClozeSyncStatus();
-      bind('leave-review',leaveReview);bind('cloze-skip',skipCloze);bind('cloze-retry',function(){if(clozeLookupFailed(cur)){delete clozeLookupErrors[missedKey(cur)];delete clozeChecked[missedKey(cur)];clozeLegacyPromise=null;cur.quizError='';renderReview();}else clozeRequestCurrent(cur,!!cur.quizForce);});bind('cloze-open-settings',openSettings);bind('undo-btn',undoLastReview);
+      bind('leave-review',leaveReview);bind('cloze-skip',skipCloze);bind('cloze-retry',function(){if(clozeLookupFailed(cur)){delete clozeLookupErrors[missedKey(cur)];delete clozeChecked[missedKey(cur)];clozeLegacyPromise=null;cur.quizError='';renderReview();}else clozeRequestCurrent(cur,!!cur.quizForce,true);});bind('cloze-open-settings',openSettings);bind('undo-btn',undoLastReview);
       if(!busy&&!error)clozeRequestCurrent(cur,!!cur.quizForce);
       return;
     }
@@ -4609,7 +4645,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   function saveAiSettings(key, model){
     state.aiKey = key;
     state.aiModel = model || state.aiModel;
-    if (settingsRef) settingsRef.set({ aiKey: state.aiKey, aiModel: state.aiModel }, { merge: true }).catch(function(){});
+    if (settingsRef) settingsRef.set({ aiKey: state.aiKey, aiModel: state.aiModel }, { merge: true }).catch(function(){setSyncBadge('error');});
+    resumeClozeAfterSettingsChange();
   }
   function aiCheckSentence(cat, f, sentence, model){
     var kindLabel = { vocab:'단어', grammar:'문형', expr:'표현' }[cat] || '항목';
@@ -5687,7 +5724,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var expanded = !!(state.openDetail[it.id] || isEditing);
       return headHtml + '<div class="item-block">' +
         '<div class="item-row">' +
-          '<button type="button" class="item-open" data-toggle="'+it.id+'" aria-expanded="'+expanded+'" aria-controls="detail-'+it.id+'">' +
+          '<div class="item-open" data-toggle="'+esc(it.id)+'">' +
             '<span class="main"><span class="word">'+esc(titleField)+'</span>' +
               (cat === 'kanji' ? kanjiReadsHtml(it) : (subField ? '<span class="reading">'+esc(subField)+'</span>' : '')) +
               '<span class="meaning">'+esc(it.meaning||'')+'</span></span>' +
@@ -5696,8 +5733,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
               (cat === 'expr' ? exprWordChips(it) : '') +
               (it.topic && sortIsNotTopic(cat) ? '<span class="created-chip">'+esc(it.topic)+'</span>' : '') +
               (isReviewEnabled(it) && progress.weak ? '<span class="due-chip">다시 연습</span>' : '') +
-            '</span><span class="item-chevron" aria-hidden="true">⌄</span>' +
-          '</button>' +
+            '</span><button type="button" class="item-chevron" aria-label="'+esc(titleField)+' 상세 보기" aria-expanded="'+expanded+'" aria-controls="detail-'+esc(it.id)+'"><span aria-hidden="true">⌄</span></button>' +
+          '</div>' +
           (audio ? '<button type="button" class="speak-btn item-audio" data-speak="'+esc(audio)+'" aria-label="'+esc(titleField)+' 발음 듣기" title="발음 듣기">듣기</button>' : '') +
         '</div>' +
         '<div class="item-detail'+openClass+'" id="detail-'+it.id+'">'+body+'</div>' +
@@ -5939,21 +5976,33 @@ state.editMode[it.id] = false; refreshListOnly(cat);
       return line.replace(/[\uac00-\ud7af]+/g, ' ').replace(/\s+/g, ' ').trim();
     }).filter(Boolean).join('\n');
   }
+  function textSelectedIn(el){
+    var selection=window.getSelection&&window.getSelection();
+    if(!selection||selection.isCollapsed||!String(selection).trim())return false;
+    for(var i=0;i<selection.rangeCount;i++){
+      try{if(selection.getRangeAt(i).intersectsNode(el))return true;}catch(e){}
+    }
+    return false;
+  }
   function bindListEvents(cat){
     var panel = document.getElementById('panel-' + cat);
     bindComparisonEvents(panel,cat);
     panel.querySelectorAll('[data-speak]').forEach(function(el){
       el.addEventListener('click', function(e){
         e.stopPropagation();   // 글자를 누르면 소리만 나고 펼쳐지진 않음
+        if(el.tagName!=='BUTTON'&&textSelectedIn(el))return;
         speakJapanese(jpOnly(el.getAttribute('data-speak')));
       });
     });
     panel.querySelectorAll('[data-toggle]').forEach(function(row){
-      row.addEventListener('click', function(){
+      var toggle=row.querySelector('.item-chevron');
+      row.addEventListener('click', function(e){
+        // Drag selection / mobile long-press must not close or open the card.
+        if(!e.target.closest('.item-chevron')&&textSelectedIn(row))return;
         var id = row.getAttribute('data-toggle');
         if (state.editMode[id]) return;
         state.openDetail[id] = !state.openDetail[id];
-        row.setAttribute('aria-expanded', String(state.openDetail[id]));
+        if(toggle)toggle.setAttribute('aria-expanded',String(state.openDetail[id]));
         var detail = document.getElementById('detail-' + id);
         if (detail) detail.classList.toggle('hidden', !state.openDetail[id]);
       });
@@ -6175,7 +6224,8 @@ state.editMode[it.id] = false; refreshListOnly(cat);
       detail.classList.remove('hidden');
       if (detail.scrollIntoView) detail.scrollIntoView({ block:'center' });
       var rows = panel.querySelectorAll('[data-toggle]');
-      var target = Array.prototype.find.call(rows, function(row){ return row.getAttribute('data-toggle') === current.id; }) || detail;
+      var targetRow = Array.prototype.find.call(rows, function(row){ return row.getAttribute('data-toggle') === current.id; });
+      var target = (targetRow&&targetRow.querySelector('.item-chevron')) || detail;
       if (target.tabIndex < 0) target.setAttribute('tabindex','-1');
       target.focus({ preventScroll:true });
     }, 0);
