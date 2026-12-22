@@ -3334,12 +3334,19 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       voices.map(function(v){var id=speechVoiceId(v);return '<option value="'+esc(id)+'"'+(id===speechPrefs.voice?' selected':'')+'>'+esc(v.name||v.lang)+'</option>';}).join('')+
       (speechPrefs.voice&&!exists?'<option value="'+esc(speechPrefs.voice)+'" selected>이전 음성 (현재 사용 불가)</option>':'');
   }
-  function speechVoiceHint(){
-    if(!window.speechSynthesis)return '이 브라우저는 음성 재생을 지원하지 않아요.';
-    var voices=japaneseVoices();
-    if(speechPrefs.voice&&!voices.some(function(v){return speechVoiceId(v)===speechPrefs.voice;}))return '선택한 음성을 사용할 수 없어 기기 기본 음성으로 재생해요.';
-    return voices.length?:'기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
-  }
+function speechVoiceHint(){
+    if(!window.speechSynthesis)
+        return '이 브라우저는 음성 재생을 지원하지 않아요.';
+
+    var voices = japaneseVoices();
+
+    if(speechPrefs.voice && !voices.some(function(v){
+        return speechVoiceId(v) === speechPrefs.voice;
+    }))
+        return '선택한 음성을 사용할 수 없어 기기 기본 음성으로 재생해요.';
+
+    return voices.length ? '' : '기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
+}
   function speakJapanese(text,onStatus){
     if (!text || !window.speechSynthesis){if(onStatus)onStatus('이 브라우저에서 발음을 재생할 수 없어요.');return;}
     try {
