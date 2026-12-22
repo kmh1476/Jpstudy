@@ -329,7 +329,27 @@
   .review-undo-notice { display:flex; align-items:center; justify-content:space-between; gap:8px 14px; margin:8px 0 14px; padding:9px 12px; border:1px solid var(--line-strong); background:var(--paper-card); border-radius:6px; color:var(--ink); font-size:13px; line-height:1.6; }
   .review-undo-notice span { min-width:0; overflow-wrap:anywhere; }
   .review-undo-notice button { flex-shrink:0; color:var(--jade); font-weight:700; min-height:40px; padding:6px 8px; }
-  .excluded-review-list { display:flex; flex-direction:column; gap:0; max-height:420px; overflow:auto; }
+  .excluded-review-list { display:flex; flex-direction:column; gap:0; }
+  .excluded-search-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .excluded-search-controls input { flex:1 1 180px; min-width:0; }
+  .excluded-search-controls select { flex:0 1 auto; max-width:100%; min-height:44px; padding:8px 10px; border:1px solid var(--line-strong); border-radius:6px; background:var(--paper-card); color:var(--ink); font:inherit; font-size:14px; }
+  .excluded-result-count { color:var(--muted); font-size:12px; margin:10px 0 2px; }
+  .excluded-review-row button { white-space:nowrap; }
+  .excluded-review-row .excluded-reading { color:var(--muted); font-size:13px; font-family:'Noto Serif JP',serif; }
+  .excluded-page-controls { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; margin:12px 0 0; }
+  .excluded-page-controls button { min-height:40px; }
+  .excluded-page-controls span { font-size:12px; color:var(--muted); }
+  .speech-settings { display:flex; flex-direction:column; gap:12px; }
+  .speech-voice-label { display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--ink); }
+  .speech-voice-select { width:100%; min-height:44px; font:inherit; font-size:14px; padding:8px; background:var(--paper-card); color:var(--ink); border:1px solid var(--line-strong); border-radius:6px; }
+  .speech-sliders { display:grid; gap:10px; }
+  .speech-slider { display:grid; grid-template-columns:76px minmax(0,1fr) 56px; align-items:center; gap:8px; font-size:13px; }
+  .speech-slider input { width:100%; min-width:0; accent-color:var(--jade); height:30px; margin:0; }
+  .speech-slider output { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .speech-settings-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .speech-settings-actions button { min-height:42px; }
+  .speech-preview-status:empty { display:none; }
+  [data-speak].pronunciation-link { cursor:pointer; text-decoration:underline dotted; text-decoration-color:var(--line-strong); text-underline-offset:4px; -webkit-user-select:text; user-select:text; }
   .excluded-review-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
   .excluded-review-row:last-child { border-bottom:0; }
   .excluded-review-row > div { display:flex; min-width:0; flex-direction:column; gap:3px; overflow-wrap:anywhere; }
@@ -790,7 +810,7 @@ details.tip-card > summary::-webkit-details-marker { display: none; }
     .item-chevron { right: 0; top: 4px; }
     .item-detail { padding: 16px 12px; }
     .item-detail .row .row-value-grid, .flashcard .back .row .row-value-grid { grid-template-columns: 1fr; padding-left: 10px; }
-    form.entry input, form.entry textarea, .word-mini-row input, .word-mini-row textarea.rg-input, .expr-set .uw-row input, .search-input, .topic-select { font-size: 16px; }
+    form.entry input, form.entry textarea, .word-mini-row input, .word-mini-row textarea.rg-input, .expr-set .uw-row input, .search-input, .topic-select, .excluded-search-controls select, .speech-voice-select { font-size: 16px; }
     .reading-group { padding: 11px; }
     .reading-group > .word-mini-row:first-child { grid-template-columns: minmax(0,1fr) 34px; }
     .reading-group > .word-mini-row:first-child .rg-seg { grid-column: 1; grid-row: 1; justify-self: start; }
@@ -1146,8 +1166,14 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   // 여러 줄 텍스트를 줄마다 따로 눌러서 소리 낼 수 있게 만듦 (일본어가 없는 줄은 그냥 글자로만)
   function speakLinesHtml(text){
     return String(text == null ? '' : text).split('\n').map(function(line){
-      var isJp = /[\u3040-\u30ff\u4e00-\u9fff]/.test(line);
-      return '<span class="spk-line"'+(isJp ? ' data-speak="'+esc(line)+'"' : '')+'>'+esc(line)+'</span>';
+      var spoken=jpOnly(line);
+      return '<span class="spk-line'+(spoken?' pronunciation-link':'')+'"'+(spoken?' data-speak="'+esc(spoken)+'"':'')+'>'+esc(line)+'</span>';
+    }).join('');
+  }
+  function readingSpeakHtml(text){
+    return String(text||'').split(/([・、／/]+|\n+)/).map(function(part){
+      var spoken=jpOnly(part).replace(/[〜～~（）()［］\[\]]/g,'').trim();
+      return spoken?'<span class="pronunciation-link" data-speak="'+esc(spoken)+'">'+esc(part)+'</span>':esc(part);
     }).join('');
   }
   function renderDetailRow(r){
@@ -1164,11 +1190,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         return '<div class="word-item"'+sp+'>'+esc(w)+'</div>';
       }).join('') + '</div>';
     } else {
-      // 예문 / 나만의 문장은 누르면 소리가 나게 함
-      var isSentence = (r[0] === '예문' || r[0] === '나만의 문장');
-      valueHtml = '<span class="row-value">'+(isSentence ? speakLinesHtml(r[1]) : esc(r[1]))+'</span>';
+      // 비고의 일본어 줄도 예문처럼 발음할 수 있게 한다.
+      var isSentence = (r[0] === '예문' || r[0] === '나만의 문장' || r[0] === '비고');
+      valueHtml = r[1]?'<span class="row-value">'+(isSentence ? speakLinesHtml(r[1]) : esc(r[1]))+'</span>':'';
     }
-    return '<div class="row"><b class="'+rowLabelClass(r[0]).trim()+'">'+esc(r[0])+'</b>'+(r[2]?'<span class="row-inline">'+esc(r[2])+'</span>':'')+valueHtml+'</div>';
+    var readingHeader=r[0]==='음독'||r[0]==='훈독'||r[0]==='예외';
+    return '<div class="row"><b class="'+rowLabelClass(r[0]).trim()+'">'+esc(r[0])+'</b>'+(r[2]?'<span class="row-inline">'+(readingHeader?readingSpeakHtml(r[2]):esc(r[2]))+'</span>':'')+valueHtml+'</div>';
   }
   var TITLE_KEY = { vocab:'word', kanji:'kanji', grammar:'pattern', expr:'expr' };
   var SUB_KEY = { vocab:'reading', kanji:'onyomi', grammar:null, expr:null };
@@ -2316,6 +2343,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     loadedCategories = {}; pendingSaves = 0; failedSaves = {};
     data = emptyData();
     state.aiKey = '';
+    state.excludedSearch='';state.excludedType='all';state.excludedPage=1;
     state.tipBlocks = null;
     state.streak = { count: 0, lastDate: null };
     renderStreakBadge();
@@ -2739,12 +2767,63 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var it=card.item||{},term=reviewText(it[TITLE_KEY[card.cat]]);
     return term+(reviewText(it.reading)?' ['+reviewText(it.reading)+']':'');
   }
+  var EXCLUDED_PAGE_SIZE=15;
+  var EXCLUDED_TYPES=[['all','전체'],['vocab','단어'],['kanji','한자'],['kword','한자 예시 단어'],['grammar','문법'],['expr','표현'],['eword','표현 속 단어']];
+  function excludedType(card){return card.kword?'kword':card.eword?'eword':card.cat;}
+  function excludedReading(card){
+    return card.cat==='kanji'?getReadingGroups(card.item).map(function(g){return g.reading;}).filter(Boolean).join('・'):reviewText(card.item.reading);
+  }
+  function excludedSearchNormalize(text){
+    return String(text||'').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60);});
+  }
+  function excludedSearchResults(entries,query,type){
+    var tokens=excludedSearchNormalize(query).trim().split(/\s+/).filter(Boolean);
+    return entries.map(function(card,i){return {card:card,index:i,reading:excludedReading(card),title:reviewText(card.item[TITLE_KEY[card.cat]])};}).filter(function(entry){
+      var card=entry.card;
+      if(type!=='all'&&excludedType(card)!==type)return false;
+      var it=card.item,haystack=excludedSearchNormalize([entry.title,entry.reading,it.meaning,card.label,it.topic].filter(Boolean).join(' '));
+      return tokens.every(function(token){return haystack.indexOf(token)!==-1;});
+    }).sort(function(a,b){
+      return (a.reading||a.title).localeCompare(b.reading||b.title,'ja')||a.title.localeCompare(b.title,'ja')||a.index-b.index;
+    });
+  }
+  function excludedResultsMarkup(entries){
+    var results=excludedSearchResults(entries,state.excludedSearch,state.excludedType||'all');
+    var pages=Math.max(1,Math.ceil(results.length/EXCLUDED_PAGE_SIZE));
+    state.excludedPage=Math.max(1,Math.min(state.excludedPage||1,pages));
+    var start=(state.excludedPage-1)*EXCLUDED_PAGE_SIZE;
+    var count='<div class="excluded-result-count" role="status">검색 결과 '+results.length+'개 / 전체 '+entries.length+'개</div>';
+    if(!results.length)return count+'<p class="empty-note">일치하는 제외 항목이 없어요.</p>';
+    return count+'<div class="excluded-review-list">'+results.slice(start,start+EXCLUDED_PAGE_SIZE).map(function(entry){
+      var card=entry.card,reading=entry.reading,title=entry.title;
+      return '<div class="excluded-review-row"><div><small>'+esc(card.label)+'</small><strong lang="ja">'+esc(title)+'</strong>'+
+        (reading?'<span class="excluded-reading" lang="ja">'+esc(reading)+'</span>':'')+
+        (reviewText(card.item.meaning)?'<span>'+esc(card.item.meaning)+'</span>':'')+'</div><button type="button" class="secondary" data-review-restore="'+entry.index+'">다시 포함</button></div>';
+    }).join('')+'</div>'+(pages>1?'<div class="excluded-page-controls"><button type="button" class="secondary" data-excluded-page="prev"'+(state.excludedPage===1?' disabled':'')+'>이전</button><span>'+state.excludedPage+' / '+pages+'</span><button type="button" class="secondary" data-excluded-page="next"'+(state.excludedPage===pages?' disabled':'')+'>다음</button></div>':'');
+  }
   function excludedReviewHtml(entries){
     if(!entries.length)return '';
-    return '<div class="excluded-review-list">'+entries.map(function(card,i){
-      return '<div class="excluded-review-row"><div><small>'+esc(card.label)+'</small><strong lang="ja">'+esc(exclusionLabel(card))+'</strong>'+
-        (reviewText(card.item.meaning)?'<span>'+esc(card.item.meaning)+'</span>':'')+'</div><button type="button" class="secondary" data-review-restore="'+i+'">다시 포함</button></div>';
-    }).join('')+'</div>';
+    return '<div class="excluded-search-controls"><input type="search" class="search-input" id="excluded-search" value="'+esc(state.excludedSearch||'')+'" placeholder="일본어, 읽기, 뜻 검색" aria-label="복습 제외 항목 검색" autocomplete="off">'+
+      '<select id="excluded-type" aria-label="제외 항목 분류">'+EXCLUDED_TYPES.map(function(pair){return '<option value="'+pair[0]+'"'+((state.excludedType||'all')===pair[0]?' selected':'')+'>'+pair[1]+'</option>';}).join('')+'</select></div>'+
+      '<div id="excluded-results">'+excludedResultsMarkup(entries)+'</div>';
+  }
+  function bindExcludedReview(entries){
+    var search=document.getElementById('excluded-search'),type=document.getElementById('excluded-type'),results=document.getElementById('excluded-results');
+    if(!search||!type||!results)return;
+    function update(){results.innerHTML=excludedResultsMarkup(entries);}
+    search.addEventListener('input',function(){state.excludedSearch=search.value;state.excludedPage=1;update();});
+    type.addEventListener('change',function(){state.excludedType=type.value;state.excludedPage=1;update();});
+    results.addEventListener('click',function(e){
+      var target=e.target.closest('[data-review-restore],[data-excluded-page]');
+      if(!target||target.disabled)return;
+      if(target.hasAttribute('data-excluded-page')){
+        state.excludedPage+=(target.getAttribute('data-excluded-page')==='next'?1:-1);update();
+        if(results.scrollIntoView)results.scrollIntoView({block:'start'});
+        return;
+      }
+      var entry=entries[Number(target.getAttribute('data-review-restore'))];
+      if(entry&&saveReviewExclusion(entry,false)){if(!state.fold)state.fold={};state.fold.excluded=true;renderReview();}
+    });
   }
   function saveReviewExclusion(card,excluded){
     var refs=exclusionRefs(card);
@@ -3219,15 +3298,102 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (!el) return;
     el.textContent = state.streak.count > 0 ? ('🔥 연속 ' + state.streak.count + '일째 복습 중') : '';
   }
-  function speakJapanese(text){
-    if (!text || !window.speechSynthesis) return;
+  var SPEECH_PREFS_KEY='jp-study-speech-v1';
+  var SPEECH_DEFAULTS={voice:'',volume:100,rate:1,pitch:1};
+  function speechNumber(value,fallback,min,max){
+    if(value===null||value===''||value===undefined)return fallback;
+    var n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;
+  }
+  function speechPrefsClean(raw){
+    raw=raw&&typeof raw==='object'?raw:{};
+    return {voice:typeof raw.voice==='string'?raw.voice:'',volume:speechNumber(raw.volume,100,0,100),rate:speechNumber(raw.rate,1,0.65,1.35),pitch:speechNumber(raw.pitch,1,0.65,1.35)};
+  }
+  function loadSpeechPrefs(){
+    try{return speechPrefsClean(JSON.parse(localStorage.getItem(SPEECH_PREFS_KEY)||'null'));}
+    catch(e){return speechPrefsClean(null);}
+  }
+  var speechPrefs=loadSpeechPrefs();
+  function setSpeechPrefs(patch){
+    speechPrefs=speechPrefsClean(Object.assign({},speechPrefs,patch));
+    try{localStorage.setItem(SPEECH_PREFS_KEY,JSON.stringify(speechPrefs));}catch(e){}
+  }
+  function speechVoiceId(voice){return String(voice.voiceURI||voice.name+'|'+voice.lang);}
+  function japaneseVoices(){
+    if(!window.speechSynthesis)return [];
+    try{
+      var seen=new Set();
+      return window.speechSynthesis.getVoices().filter(function(v){
+        if(!/^ja(?:[-_]|$)/i.test(v.lang||''))return false;
+        var id=speechVoiceId(v);if(seen.has(id))return false;seen.add(id);return true;
+      });
+    }catch(e){return [];}
+  }
+  function speechVoiceOptions(){
+    var voices=japaneseVoices(),exists=voices.some(function(v){return speechVoiceId(v)===speechPrefs.voice;});
+    return '<option value=""'+(!speechPrefs.voice?' selected':'')+'>기기 기본 일본어 음성</option>'+
+      voices.map(function(v){var id=speechVoiceId(v);return '<option value="'+esc(id)+'"'+(id===speechPrefs.voice?' selected':'')+'>'+esc(v.name||v.lang)+'</option>';}).join('')+
+      (speechPrefs.voice&&!exists?'<option value="'+esc(speechPrefs.voice)+'" selected>이전 음성 (현재 사용 불가)</option>':'');
+  }
+  function speechVoiceHint(){
+    if(!window.speechSynthesis)return '이 브라우저는 음성 재생을 지원하지 않아요.';
+    var voices=japaneseVoices();
+    if(speechPrefs.voice&&!voices.some(function(v){return speechVoiceId(v)===speechPrefs.voice;}))return '선택한 음성을 사용할 수 없어 기기 기본 음성으로 재생해요.';
+    return voices.length?'남성 음성이 제공되면 목록에서 선택하고 미리 들어 보세요.':'기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
+  }
+  function speakJapanese(text,onStatus){
+    if (!text || !window.speechSynthesis){if(onStatus)onStatus('이 브라우저에서 발음을 재생할 수 없어요.');return;}
     try {
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ja-JP';
+      var voice=japaneseVoices().find(function(v){return speechVoiceId(v)===speechPrefs.voice;});
+      u.lang = voice?voice.lang:'ja-JP';
+      if(voice)u.voice=voice;
+      u.volume=speechPrefs.volume/100;u.rate=speechPrefs.rate;u.pitch=speechPrefs.pitch;
+      if(onStatus){
+        u.onstart=function(){onStatus('재생 중…');};
+        u.onend=function(){onStatus('미리 듣기 완료');};
+        u.onerror=function(e){onStatus(e&&['canceled','interrupted'].indexOf(e.error)!==-1?'':'발음을 재생하지 못했어요. 일본어 음성과 미디어 음량을 확인해 주세요.');};
+      }
       window.speechSynthesis.speak(u);
-    } catch(e){ console.error('TTS failed', e); }
+    } catch(e){ console.error('TTS failed', e);if(onStatus)onStatus('음성 재생에 실패했어요.');}
   }
+  function speechSettingsHtml(){
+    var supported=!!window.speechSynthesis,disabled=supported?'':' disabled';
+    function slider(key,label,min,max,step,value,suffix){
+      return '<label class="speech-slider" for="speech-'+key+'"><span>'+label+'</span><input id="speech-'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"'+disabled+'><output id="speech-'+key+'-value">'+(key==='volume'?value+'%':Number(value).toFixed(2)+'×')+'</output></label>';
+    }
+    return '<div class="speech-settings"><label class="speech-voice-label" for="speech-voice">일본어 목소리<select class="speech-voice-select" id="speech-voice"'+disabled+'>'+speechVoiceOptions()+'</select></label>'+
+      '<p class="settings-help" id="speech-voice-hint" style="margin:0">'+esc(speechVoiceHint())+'</p>'+
+      '<div class="speech-sliders">'+slider('volume','음량',0,100,5,speechPrefs.volume,'%')+slider('rate','속도',0.65,1.35,0.05,speechPrefs.rate,'×')+slider('pitch','음높이',0.65,1.35,0.05,speechPrefs.pitch,'×')+'</div>'+
+      '<div class="speech-settings-actions"><button type="button" class="secondary" id="speech-preview"'+disabled+'>발음 미리 듣기</button><button type="button" class="ghost" id="speech-reset"'+disabled+'>기본값</button></div>'+
+      '<p class="speech-preview-status record-help" id="speech-preview-status" role="status"></p>'+
+      '<p class="settings-help" style="margin:0">이 기기에 저장돼요. 음량 100% 이상은 기기의 미디어 음량을 조절해 주세요.</p></div>';
+  }
+  function refreshSpeechVoiceSelect(){
+    var sel=document.getElementById('speech-voice'),hint=document.getElementById('speech-voice-hint');
+    if(sel)sel.innerHTML=speechVoiceOptions();
+    if(hint)hint.textContent=speechVoiceHint();
+  }
+  function bindSpeechSettings(root){
+    function $(id){return root.querySelector('#'+id);}
+    var select=$('speech-voice'),preview=$('speech-preview'),reset=$('speech-reset');
+    if(select)select.addEventListener('change',function(){setSpeechPrefs({voice:select.value});var hint=$('speech-voice-hint');if(hint)hint.textContent=speechVoiceHint();});
+    ['volume','rate','pitch'].forEach(function(key){
+      var input=$('speech-'+key),out=$('speech-'+key+'-value');if(!input)return;
+      input.addEventListener('input',function(){var patch={};patch[key]=Number(input.value);setSpeechPrefs(patch);if(out)out.textContent=key==='volume'?speechPrefs[key]+'%':speechPrefs[key].toFixed(2)+'×';});
+    });
+    if(preview)preview.addEventListener('click',function(){
+      var out=$('speech-preview-status'),call=++speechPreviewTicket;
+      function status(msg){if(out&&call===speechPreviewTicket)out.textContent=msg;}
+      status('재생 요청 중…');speakJapanese('こんにちは。日本語の発音を確認します。',status);
+    });
+    if(reset)reset.addEventListener('click',function(){setSpeechPrefs(SPEECH_DEFAULTS);renderSettings();});
+  }
+  var speechPreviewTicket=0;
+  if(window.speechSynthesis&&typeof window.speechSynthesis.addEventListener==='function'){
+    window.speechSynthesis.addEventListener('voiceschanged',function(){if(state&&state.settingsOpen)refreshSpeechVoiceSelect();});
+  }
+  japaneseVoices();
 
   // ---------- Theme ----------
   var PAGE_SIZE = 10;
@@ -3242,6 +3408,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     dailyCap: 30,
     autoSpeak: true,
     reviewHistory: [],
+    excludedSearch:'',excludedType:'all',excludedPage:1,
     spokenIdx: -1,
     settingsOpen: false,
     topicFilter: { expr:null, grammar:null },
@@ -4273,7 +4440,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var wl = ewWordLines(it);
       if (wl) rows.push(['모르는 단어', wl]);
     }
-    return rows.filter(function(r){ return r[1] && String(r[1]).trim(); });
+    return rows.filter(function(r){ return (r[1] && String(r[1]).trim())||(r[2]&&String(r[2]).trim()); });
   }
 
   function resetAllLevels(){
@@ -4423,6 +4590,8 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var titleHtml = due ? (isCloze&&state.clozeTypes?'선택 유형 · ':'')+'오늘 예정 <strong>' + due + '</strong>개' : (all ? '오늘 복습 완료' : '복습 대상 없음');
       var statusText = due ? (due > cap ? '이번 복습 '+cap+'개' : '') : (all ? '' : (excluded.length ? '제외된 기록은 아래에서 다시 포함할 수 있어요.' : selectedReviewGoal() === 'cloze' ? '일본어와 뜻·접속형을 등록하세요.' : '뜻·읽기·접속형을 등록하세요.'));
       if(selectedReviewGoal()==='cloze')ensureClozeCloud();
+      var previousSearch=document.getElementById('excluded-search'),restoreSearchFocus=previousSearch&&document.activeElement===previousSearch;
+      var selectionStart=restoreSearchFocus?previousSearch.selectionStart:null,selectionEnd=restoreSearchFocus?previousSearch.selectionEnd:null;
       panel.innerHTML = renderDirectionRow() + clozeModeHtml() +
         '<div class="review-start-panel"><div class="review-start-copy"><h2 class="review-start-title">' + titleHtml + '</h2>' +
         (statusText ? '<p class="review-status" role="status">' + esc(statusText) + '</p>' : '') + '</div>' +
@@ -4433,10 +4602,11 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
         foldBlock('settings', '복습 설정', renderSpeakToggle() + renderCapRow()) +
         foldBlock('stats', '학습 현황', renderStatsPanel(homeCards)) +
         foldBlock('excluded', '복습 제외 항목 ('+excluded.length+'개)', excludedReviewHtml(excluded));
-      panel.querySelectorAll('[data-review-restore]').forEach(function(b){b.addEventListener('click',function(){
-        var entry=excluded[Number(b.getAttribute('data-review-restore'))];
-        if(entry&&saveReviewExclusion(entry,false)){if(!state.fold)state.fold={};state.fold.excluded=true;renderReview();}
-      });});
+      bindExcludedReview(excluded);
+      if(restoreSearchFocus){
+        var search=document.getElementById('excluded-search');
+        if(search){try{search.focus({preventScroll:true});if(selectionStart!==null)search.setSelectionRange(selectionStart,selectionEnd);}catch(e){}}
+      }
       panel.querySelectorAll('details[data-fold]').forEach(function(d){ d.addEventListener('toggle', function(){ if (!state.fold) state.fold = {}; state.fold[d.dataset.fold] = d.open; }); });
       panel.querySelectorAll('[data-review-goal]').forEach(function(btn){
         btn.addEventListener('click', function(){
@@ -4524,10 +4694,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       var button = document.getElementById(id);
       if (button){ button.addEventListener('pointerdown', function(e){ e.stopPropagation(); }); button.addEventListener('click', function(e){ e.stopPropagation(); speak(); }); }
     });
-    panel.querySelectorAll('[data-speak]').forEach(function(el){
-      el.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
-      el.addEventListener('click', function(e){ e.stopPropagation(); speakJapanese(jpOnly(el.getAttribute('data-speak'))); });
-    });
+    bindSpeechElements(panel,true);
     var phase = session + ':' + idx + ':' + (state.reviewFlipped ? 'answer' : 'question');
     if (cur.speakText && state.spokenIdx !== phase && ((isListen && !state.reviewFlipped) || (state.autoSpeak && state.reviewFlipped))){
       state.spokenIdx = phase; speak();
@@ -4953,6 +5120,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if (!body || !state.settingsOpen) return;
     body.innerHTML =
       '<div class="settings-section"><h3>테마 색</h3><div class="theme-row" id="theme-row"></div></div>' +
+      '<div class="settings-section"><h3>발음 설정</h3>'+speechSettingsHtml()+'</div>' +
       '<div class="settings-section"><h3>AI 설정</h3>' + renderAiSettingsRow() + '</div>' +
       '<div class="settings-section"><h3>데이터 백업</h3>' + renderBackupRow() +
         '<div class="settings-help">학습 기록·AI 문제 포함 · API 키 제외</div></div>' +
@@ -4965,6 +5133,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function bindSettings(root){
     function $(id){ return root.querySelector('#' + id); }
+    bindSpeechSettings(root);
     var logoutBtn = $('logout-btn');
     if (logoutBtn) logoutBtn.addEventListener('click', function(){
       if(backupOperation||groupedHasPending()||(groupedStore&&groupedStore.busy)||pendingSaves||clozeBankBusy||clozeCloudSaving||(kanjiStore&&(kanjiStore.migrating||kanjiStore.pending.size||pendingSaves))){alert('변경 사항 저장이 끝난 뒤 로그아웃해 주세요.');return;}
@@ -5808,7 +5977,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     function line(type, label){
       var list = groups.filter(function(g){ return g.type === type; }).map(function(g){ return g.reading; }).filter(Boolean);
       if (!list.length) return '';
-      return '<span class="kr-line"><span class="kr-badge kr-'+type+'">'+label+'</span><span class="kr-text">'+esc(list.join('・'))+'</span></span>';
+      return '<span class="kr-line"><span class="kr-badge kr-'+type+'">'+label+'</span><span class="kr-text">'+list.map(readingSpeakHtml).join('・')+'</span></span>';
     }
     var html = line('on', '음독') + line('kun', '훈독');
     // 예외는 단어마다 읽기가 달라서 대표 읽기가 없음 → 목록에는 '예외 있음' 표시만
@@ -5985,7 +6154,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     var rows = backRowsForDetail(cat, it);
     var progress = reviewListProgress(it, cat);
     var meta = (it.created ? '등록 ' + shortDate(it.created) : '') + (isReviewEnabled(it) && progress.next ? ' · 다음 복습 ' + shortDate(progress.next) : '');
-    var html = (meta ? '<p class="detail-meta">'+esc(meta.replace(/^ · /, ''))+'</p>' : '') + rows.filter(function(r){ return r[1]; }).map(renderDetailRow).join('');
+    var html = (meta ? '<p class="detail-meta">'+esc(meta.replace(/^ · /, ''))+'</p>' : '') + rows.filter(function(r){ return r[1]||r[2]; }).map(renderDetailRow).join('');
     html += comparisonHtml(cat, it);
     if (Array.isArray(it.aiHistory) && it.aiHistory.length) html += '<div class="ai-history-slot">'+aiHistoryHtml(it.aiHistory)+'</div>';
     html += '<div class="detail-actions">' +
@@ -6101,8 +6270,8 @@ state.editMode[it.id] = false; refreshListOnly(cat);
   // 소리 낼 때는 일본어가 있는 줄만 읽음 (예문 밑에 적어둔 한국어 해석은 빼고)
   function jpOnly(text){
     return String(text || '').split('\n').map(function(line){
-      if (!/[\u3040-\u30ff\u4e00-\u9fff]/.test(line)) return '';
-      return line.replace(/[\uac00-\ud7af]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!reviewHasJapanese(line)) return '';
+      return line.replace(/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]+/g, ' ').replace(/\s+/g, ' ').trim();
     }).filter(Boolean).join('\n');
   }
   function textSelectedIn(el){
@@ -6113,16 +6282,30 @@ state.editMode[it.id] = false; refreshListOnly(cat);
     }
     return false;
   }
+  function bindSpeechElements(root,protectSwipe){
+    root.querySelectorAll('[data-speak]').forEach(function(el){
+      if(el._speechBound)return;
+      el._speechBound=true;
+      if(protectSwipe)el.addEventListener('pointerdown',function(e){e.stopPropagation();});
+      function play(){speakJapanese(jpOnly(el.getAttribute('data-speak')));}
+      if(el.tagName!=='BUTTON'){
+        el.setAttribute('role','button');el.setAttribute('tabindex','0');
+        el.setAttribute('aria-label',el.getAttribute('data-speak')+' 발음 듣기');
+        el.addEventListener('keydown',function(e){
+          if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();play();}
+        });
+      }
+      el.addEventListener('click',function(e){
+        e.stopPropagation();
+        if(el.tagName!=='BUTTON'&&textSelectedIn(el))return;
+        play();
+      });
+    });
+  }
   function bindListEvents(cat){
     var panel = document.getElementById('panel-' + cat);
     bindComparisonEvents(panel,cat);
-    panel.querySelectorAll('[data-speak]').forEach(function(el){
-      el.addEventListener('click', function(e){
-        e.stopPropagation();   // 글자를 누르면 소리만 나고 펼쳐지진 않음
-        if(el.tagName!=='BUTTON'&&textSelectedIn(el))return;
-        speakJapanese(jpOnly(el.getAttribute('data-speak')));
-      });
-    });
+    bindSpeechElements(panel,false);
     panel.querySelectorAll('[data-toggle]').forEach(function(row){
       var toggle=row.querySelector('.item-chevron');
       row.addEventListener('click', function(e){
