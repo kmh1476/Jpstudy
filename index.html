@@ -3338,7 +3338,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     if(!window.speechSynthesis)return '이 브라우저는 음성 재생을 지원하지 않아요.';
     var voices=japaneseVoices();
     if(speechPrefs.voice&&!voices.some(function(v){return speechVoiceId(v)===speechPrefs.voice;}))return '선택한 음성을 사용할 수 없어 기기 기본 음성으로 재생해요.';
-    return voices.length?'남성 음성이 제공되면 목록에서 선택하고 미리 들어 보세요.':'기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
+    return voices.length?:'기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
   }
   function speakJapanese(text,onStatus){
     if (!text || !window.speechSynthesis){if(onStatus)onStatus('이 브라우저에서 발음을 재생할 수 없어요.');return;}
@@ -3367,7 +3367,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       '<div class="speech-sliders">'+slider('volume','음량',0,100,5,speechPrefs.volume,'%')+slider('rate','속도',0.65,1.35,0.05,speechPrefs.rate,'×')+slider('pitch','음높이',0.65,1.35,0.05,speechPrefs.pitch,'×')+'</div>'+
       '<div class="speech-settings-actions"><button type="button" class="secondary" id="speech-preview"'+disabled+'>발음 미리 듣기</button><button type="button" class="ghost" id="speech-reset"'+disabled+'>기본값</button></div>'+
       '<p class="speech-preview-status record-help" id="speech-preview-status" role="status"></p>'+
-      '<p class="settings-help" style="margin:0">이 기기에 저장돼요. 음량 100% 이상은 기기의 미디어 음량을 조절해 주세요.</p></div>';
+      ;
   }
   function refreshSpeechVoiceSelect(){
     var sel=document.getElementById('speech-voice'),hint=document.getElementById('speech-voice-hint');
