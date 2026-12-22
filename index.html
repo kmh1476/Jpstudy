@@ -3364,18 +3364,20 @@ function speechVoiceHint(){
       window.speechSynthesis.speak(u);
     } catch(e){ console.error('TTS failed', e);if(onStatus)onStatus('음성 재생에 실패했어요.');}
   }
-  function speechSettingsHtml(){
+function speechSettingsHtml(){
     var supported=!!window.speechSynthesis,disabled=supported?'':' disabled';
+
     function slider(key,label,min,max,step,value,suffix){
-      return '<label class="speech-slider" for="speech-'+key+'"><span>'+label+'</span><input id="speech-'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"'+disabled+'><output id="speech-'+key+'-value">'+(key==='volume'?value+'%':Number(value).toFixed(2)+'×')+'</output></label>';
+        return '<label class="speech-slider" for="speech-'+key+'"><span>'+label+'</span><input id="speech-'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"'+disabled+'><output id="speech-'+key+'-value">'+(key==='volume'?value+'%':Number(value).toFixed(2)+'×')+'</output></label>';
     }
+
     return '<div class="speech-settings"><label class="speech-voice-label" for="speech-voice">일본어 목소리<select class="speech-voice-select" id="speech-voice"'+disabled+'>'+speechVoiceOptions()+'</select></label>'+
-      '<p class="settings-help" id="speech-voice-hint" style="margin:0">'+esc(speechVoiceHint())+'</p>'+
-      '<div class="speech-sliders">'+slider('volume','음량',0,100,5,speechPrefs.volume,'%')+slider('rate','속도',0.65,1.35,0.05,speechPrefs.rate,'×')+slider('pitch','음높이',0.65,1.35,0.05,speechPrefs.pitch,'×')+'</div>'+
-      '<div class="speech-settings-actions"><button type="button" class="secondary" id="speech-preview"'+disabled+'>발음 미리 듣기</button><button type="button" class="ghost" id="speech-reset"'+disabled+'>기본값</button></div>'+
-      '<p class="speech-preview-status record-help" id="speech-preview-status" role="status"></p>'+
-      ;
-  }
+        '<p class="settings-help" id="speech-voice-hint" style="margin:0">'+esc(speechVoiceHint())+'</p>'+
+        '<div class="speech-sliders">'+slider('volume','음량',0,100,5,speechPrefs.volume,'%')+slider('rate','속도',0.65,1.35,0.05,speechPrefs.rate,'×')+slider('pitch','음높이',0.65,1.35,0.05,speechPrefs.pitch,'×')+'</div>'+
+        '<div class="speech-settings-actions"><button type="button" class="secondary" id="speech-preview"'+disabled+'>발음 미리 듣기</button><button type="button" class="ghost" id="speech-reset"'+disabled+'>기본값</button></div>'+
+        '<p class="speech-preview-status record-help" id="speech-preview-status" role="status"></p>'+
+        '</div>';
+}
   function refreshSpeechVoiceSelect(){
     var sel=document.getElementById('speech-voice'),hint=document.getElementById('speech-voice-hint');
     if(sel)sel.innerHTML=speechVoiceOptions();
