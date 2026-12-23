@@ -348,7 +348,7 @@
   .speech-slider output { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
   .speech-settings-actions { display:flex; gap:8px; flex-wrap:wrap; }
   .speech-settings-actions button { min-height:42px; }
-  .speech-preview-status:empty { display:none; }
+  .speech-preview-status:empty, #speech-voice-hint:empty { display:none; }
   [data-speak].pronunciation-link { cursor:pointer; text-decoration:underline dotted; text-decoration-color:var(--line-strong); text-underline-offset:4px; -webkit-user-select:text; user-select:text; }
   .excluded-review-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
   .excluded-review-row:last-child { border-bottom:0; }
@@ -1244,6 +1244,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }
   function clearEntryDraft(form){
     if (!form) return;
+    if(entryIme&&entryIme.form===form)entryIme=null;
     form.removeAttribute('data-dirty');
     delete form._pendingItemId;
   }
@@ -1268,6 +1269,103 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
   }, true);
   document.addEventListener('input', markEntryDirty);
   document.addEventListener('change', markEntryDirty);
+  // Protect an observed Korean IME composition from Chromium/Windows tab-switch
+  // cancellation. Keep only the current in-memory editor and never save it to the server.
+  var entryIme = null;
+  function entryImeLive(r){
+    return r && r.owner === fsUid && r.el.isConnected && !r.el.disabled &&
+      r.el.closest('form.entry') === r.form && !r.form._saving && !r.form._exprSaving;
+  }
+  function entryImeObserve(r){
+    if(r && r.expected !== null && r.el.value === r.expected) r.seen = true;
+  }
+  function entryImeCandidate(r,text){
+    if(!text)return; // An empty update can be Chrome rolling back the composition.
+    if(text === r.text)return;
+    r.text = text;
+    r.expected = /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]/.test(text)
+      ? r.before + text + r.after : null;
+    r.seen = false;
+    entryImeObserve(r);
+  }
+  function entryImeAway(){
+    var r = entryIme;
+    if(!entryImeLive(r) || (!r.away && r.endedAt && Date.now()-r.endedAt>500)){
+      entryIme=null;return;
+    }
+    entryImeObserve(r);
+    r.away=true;
+  }
+  function entryImeResume(){
+    var r=entryIme;
+    if(!r || !r.away || document.hidden || (document.hasFocus && !document.hasFocus()))return;
+    entryIme=null;
+    if(!entryImeLive(r) || !r.seen || r.expected===null || r.expected===r.base)return;
+    var el=r.el, value=el.value, rollback=r.before+r.after;
+    // Restore only a proven lost composition, never replace later edits or duplicate a committed character.
+    if(value===r.expected || (value!==r.base && value!==rollback))return;
+    var start=r.before.length,end=value===r.base?r.end:start;
+    try{
+      el.setRangeText(r.text,start,end,'end');
+    }catch(e){
+      el.value=r.expected;
+      try{el.setSelectionRange(start+r.text.length,start+r.text.length);}catch(ignore){}
+    }
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  document.addEventListener('compositionstart',function(e){
+    var el=e.target,form=el&&el.closest&&el.closest('form.entry');
+    if(!form || !/^(INPUT|TEXTAREA)$/.test(el.tagName) ||
+      typeof el.selectionStart!=='number' || typeof el.selectionEnd!=='number')return;
+    // Protect a dirty form even before the first composing input event.
+    markEntryFormDirty(el);
+    var start=el.selectionStart,end=el.selectionEnd,base=el.value;
+    entryIme={el:el,form:form,owner:fsUid,base:base,before:base.slice(0,start),
+      after:base.slice(end),end:end,text:'',expected:null,seen:false,away:false,endedAt:0};
+  },true);
+  document.addEventListener('compositionupdate',function(e){
+    var r=entryIme;if(!r||r.el!==e.target||r.endedAt)return;
+    entryImeObserve(r);entryImeCandidate(r,e.data);
+  },true);
+  document.addEventListener('input',function(e){
+    var r=entryIme;if(!r||r.el!==e.target)return;
+    if(!r.endedAt&&(e.isComposing||e.inputType==='insertCompositionText')){
+      entryImeCandidate(r,e.data);entryImeObserve(r);return;
+    }
+    entryImeObserve(r);
+    // A new edit not part of the rollback/commit makes the snapshot obsolete.
+    if(r.el.value!==r.expected && r.el.value!==r.base && r.el.value!==r.before+r.after) entryIme=null;
+  },true);
+  document.addEventListener('compositionend',function(e){
+    var r=entryIme;if(!r||r.el!==e.target)return;
+    entryImeObserve(r);
+    if(e.data && e.data!==r.text)entryImeCandidate(r,e.data);
+    r.endedAt=Date.now();
+    // Some browsers send cancellation before the window blur/visibility event.
+    setTimeout(function(){if(entryIme===r&&!r.away)entryIme=null;},550);
+    if(r.away&&!document.hidden)setTimeout(entryImeResume,0);
+  },true);
+  document.addEventListener('keydown',function(e){
+    var r=entryIme;if(!r)return;
+    if(r.away){entryImeResume();r=entryIme;if(!r)return;}
+    if(r.el!==e.target)return;
+    // Deliberate cancellation/deletion must not resurrect a character.
+    if(e.key==='Escape'||e.code==='Escape'){entryIme=null;return;}
+    if(/^(Backspace|Delete)$/.test(e.key)||/^(Backspace|Delete)$/.test(e.code)){
+      r.text='';r.expected=null;r.seen=false;
+    }else if(r.endedAt && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey &&
+      !/^(Alt|Control|Meta|Shift|Tab)$/.test(e.key))entryIme=null;
+  },true);
+  document.addEventListener('beforeinput',function(e){
+    var r=entryIme;if(!r||r.el!==e.target)return;
+    if(r.away&&!e.isComposing&&e.inputType!=='insertCompositionText')entryImeResume();
+    else if(/^(deleteByCut|deleteByDrag|historyUndo|historyRedo|insertFromPaste|insertFromDrop)$/.test(e.inputType||'') || (!e.isComposing && /^(deleteContentBackward|deleteContentForward)$/.test(e.inputType||'')))entryIme=null;
+  },true);
+  window.addEventListener('blur',entryImeAway);
+  window.addEventListener('focus',function(){setTimeout(entryImeResume,0);});
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden)entryImeAway();else setTimeout(entryImeResume,0);
+  });
   window.addEventListener('beforeunload', function(e){
     if (hasDirtyEntry(document) || backupOperation || groupedHasPending() || (groupedStore&&groupedStore.busy) || pendingSaves || clozeBankBusy || clozeCloudSaving || (kanjiStore&&kanjiStore.pending.size)){ e.preventDefault(); e.returnValue = ''; }
   });
@@ -2331,6 +2429,7 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
     refreshSyncBadge();
   }
   function detachFirestore(){
+    entryIme=null;
     storageMeterTicket++;storageMeter=null;storageMeterBusy=false;storageMeterOpen=false;backupOperation=null;backupNotice='';state.pendingImport=null;
     groupedStop();stopLegacyStores();
     cancelClozeRequest(); stopClozeCloud();
@@ -3334,19 +3433,12 @@ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(e){
       voices.map(function(v){var id=speechVoiceId(v);return '<option value="'+esc(id)+'"'+(id===speechPrefs.voice?' selected':'')+'>'+esc(v.name||v.lang)+'</option>';}).join('')+
       (speechPrefs.voice&&!exists?'<option value="'+esc(speechPrefs.voice)+'" selected>이전 음성 (현재 사용 불가)</option>':'');
   }
-function speechVoiceHint(){
-    if(!window.speechSynthesis)
-        return '이 브라우저는 음성 재생을 지원하지 않아요.';
-
-    var voices = japaneseVoices();
-
-    if(speechPrefs.voice && !voices.some(function(v){
-        return speechVoiceId(v) === speechPrefs.voice;
-    }))
-        return '선택한 음성을 사용할 수 없어 기기 기본 음성으로 재생해요.';
-
-    return voices.length ? '' : '기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
-}
+  function speechVoiceHint(){
+    if(!window.speechSynthesis)return '이 브라우저는 음성 재생을 지원하지 않아요.';
+    var voices=japaneseVoices();
+    if(speechPrefs.voice&&!voices.some(function(v){return speechVoiceId(v)===speechPrefs.voice;}))return '선택한 음성을 사용할 수 없어 기기 기본 음성으로 재생해요.';
+    return voices.length?'':'기기 기본 일본어 음성을 사용해요. 음성 목록이 늦게 표시될 수 있어요.';
+  }
   function speakJapanese(text,onStatus){
     if (!text || !window.speechSynthesis){if(onStatus)onStatus('이 브라우저에서 발음을 재생할 수 없어요.');return;}
     try {
@@ -3364,20 +3456,18 @@ function speechVoiceHint(){
       window.speechSynthesis.speak(u);
     } catch(e){ console.error('TTS failed', e);if(onStatus)onStatus('음성 재생에 실패했어요.');}
   }
-function speechSettingsHtml(){
+  function speechSettingsHtml(){
     var supported=!!window.speechSynthesis,disabled=supported?'':' disabled';
-
     function slider(key,label,min,max,step,value,suffix){
-        return '<label class="speech-slider" for="speech-'+key+'"><span>'+label+'</span><input id="speech-'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"'+disabled+'><output id="speech-'+key+'-value">'+(key==='volume'?value+'%':Number(value).toFixed(2)+'×')+'</output></label>';
+      return '<label class="speech-slider" for="speech-'+key+'"><span>'+label+'</span><input id="speech-'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"'+disabled+'><output id="speech-'+key+'-value">'+(key==='volume'?value+'%':Number(value).toFixed(2)+'×')+'</output></label>';
     }
-
     return '<div class="speech-settings"><label class="speech-voice-label" for="speech-voice">일본어 목소리<select class="speech-voice-select" id="speech-voice"'+disabled+'>'+speechVoiceOptions()+'</select></label>'+
-        '<p class="settings-help" id="speech-voice-hint" style="margin:0">'+esc(speechVoiceHint())+'</p>'+
-        '<div class="speech-sliders">'+slider('volume','음량',0,100,5,speechPrefs.volume,'%')+slider('rate','속도',0.65,1.35,0.05,speechPrefs.rate,'×')+slider('pitch','음높이',0.65,1.35,0.05,speechPrefs.pitch,'×')+'</div>'+
-        '<div class="speech-settings-actions"><button type="button" class="secondary" id="speech-preview"'+disabled+'>발음 미리 듣기</button><button type="button" class="ghost" id="speech-reset"'+disabled+'>기본값</button></div>'+
-        '<p class="speech-preview-status record-help" id="speech-preview-status" role="status"></p>'+
-        '</div>';
-}
+      '<p class="settings-help" id="speech-voice-hint" style="margin:0">'+esc(speechVoiceHint())+'</p>'+
+      '<div class="speech-sliders">'+slider('volume','음량',0,100,5,speechPrefs.volume,'%')+slider('rate','속도',0.65,1.35,0.05,speechPrefs.rate,'×')+slider('pitch','음높이',0.65,1.35,0.05,speechPrefs.pitch,'×')+'</div>'+
+      '<div class="speech-settings-actions"><button type="button" class="secondary" id="speech-preview"'+disabled+'>발음 미리 듣기</button><button type="button" class="ghost" id="speech-reset"'+disabled+'>기본값</button></div>'+
+      '<p class="speech-preview-status record-help" id="speech-preview-status" role="status"></p>'+
+      '</div>';
+  }
   function refreshSpeechVoiceSelect(){
     var sel=document.getElementById('speech-voice'),hint=document.getElementById('speech-voice-hint');
     if(sel)sel.innerHTML=speechVoiceOptions();
